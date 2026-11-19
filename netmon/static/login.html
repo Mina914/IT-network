@@ -8,8 +8,8 @@
 </head>
 <body>
 <main class="box">
-  <div class="brand"><span class="logo">◉</span> NetMon</div>
-  <p class="sub">Building network monitor</p>
+  <div class="brand"><span class="logo" id="brandLogo">◉</span> <span id="brandName">NetMon</span></div>
+  <p class="sub" id="brandSub">Building network monitor</p>
   <form id="f" autocomplete="on">
     <label for="u">Username</label>
     <input id="u" name="username" autocomplete="username" required autofocus>
@@ -23,6 +23,7 @@
     <code>python -m netmon -c config.yaml user add &lt;name&gt; --role admin</code>
   </div>
 </main>
+<script src="/static/brand.js"></script>
 <script src="/static/login.js"></script>
 </body>
 </html>

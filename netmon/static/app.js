@@ -89,13 +89,20 @@
   };
 
   // ------------------------------------------------------------------ topology
-  const COLORS = {
-    up:      { background: "#0f2a1d", border: "#22c55e", highlight: { background: "#14402a", border: "#4ade80" }, hover: { background: "#14402a", border: "#4ade80" } },
-    warning: { background: "#2b2210", border: "#f59e0b", highlight: { background: "#3d2f12", border: "#fbbf24" }, hover: { background: "#3d2f12", border: "#fbbf24" } },
-    down:    { background: "#2d1111", border: "#ef4444", highlight: { background: "#451616", border: "#f87171" }, hover: { background: "#451616", border: "#f87171" } },
-    unknown: { background: "#172033", border: "#64748b", highlight: { background: "#1e293b", border: "#94a3b8" }, hover: { background: "#1e293b", border: "#94a3b8" } },
-    panel:   { background: "#141b2a", border: "#475569", highlight: { background: "#1e293b", border: "#94a3b8" }, hover: { background: "#1e293b", border: "#94a3b8" } },
+  const box = (bg, border, hbg, hb) => ({ background: bg, border, highlight: { background: hbg, border: hb }, hover: { background: hbg, border: hb } });
+  const PALETTES = {
+    dark: {
+      up: box("#0f2a1d", "#22c55e", "#14402a", "#4ade80"), warning: box("#2b2210", "#f59e0b", "#3d2f12", "#fbbf24"),
+      down: box("#2d1111", "#ef4444", "#451616", "#f87171"), unknown: box("#172033", "#64748b", "#1e293b", "#94a3b8"),
+      panel: box("#141b2a", "#475569", "#1e293b", "#94a3b8"), font: "#e6edf6", bold: "#ffffff", panelFont: "#94a3b8", label: "#5c6b85",
+    },
+    light: {
+      up: box("#dcfce7", "#16a34a", "#bbf7d0", "#15803d"), warning: box("#fef3c7", "#d97706", "#fde68a", "#b45309"),
+      down: box("#fee2e2", "#dc2626", "#fecaca", "#b91c1c"), unknown: box("#f1f5f9", "#94a3b8", "#e2e8f0", "#64748b"),
+      panel: box("#f8fafc", "#94a3b8", "#e2e8f0", "#64748b"), font: "#0f172a", bold: "#020617", panelFont: "#475569", label: "#64748b",
+    },
   };
+  let COLORS = PALETTES[document.documentElement.dataset.theme === "light" ? "light" : "dark"];
   const nodes = new vis.DataSet();
   const edges = new vis.DataSet();
   let floorLabels = [];
@@ -107,7 +114,7 @@
     nodes: {
       shape: "box", margin: { top: 8, bottom: 8, left: 12, right: 12 }, borderWidth: 2,
       shapeProperties: { borderRadius: 8 },
-      font: { color: "#e6edf6", face: "Segoe UI, system-ui, sans-serif", size: 13, multi: "html", bold: { size: 14, color: "#ffffff" } },
+      font: { color: COLORS.font, face: "Segoe UI, system-ui, sans-serif", size: 13, multi: "html", bold: { size: 14, color: COLORS.bold } },
     },
     edges: { smooth: { type: "cubicBezier", forceDirection: "vertical", roundness: 0.45 }, selectionWidth: 1, hoverWidth: 1 },
   });
@@ -173,7 +180,7 @@
         const core = sws.every((s) => S.devices.get(s) && S.devices.get(s).role === "core");
         const x = sws.reduce((t, s) => t + pos[s].x, 0) / sws.length - (core ? 150 : 0), y = core ? Math.min(...sws.map((s) => pos[s].y)) : Math.max(...sws.map((s) => pos[s].y)) + 85;
         const n = { id, label: p.name, shape: "box", color: COLORS.panel, borderWidth: 1,
-          font: { size: 11, color: "#94a3b8" }, margin: 6, title: `${p.name}\n${p.entries.length} cabled ports\nClick for the panel view` };
+          font: { size: 11, color: COLORS.panelFont }, margin: 6, title: `${p.name}\n${p.entries.length} cabled ports\nClick for the panel view` };
         if (!existing.has(id)) Object.assign(n, { x, y });
         pUpd.push(n);
         sws.forEach((s) => pEdges.push({ id: `pe:${p.name}:${s}`, from: s, to: id, dashes: [2, 4], width: 1,
@@ -204,7 +211,7 @@
   network.on("afterDrawing", (ctx) => {
     ctx.save();
     ctx.font = "600 12px Segoe UI, system-ui, sans-serif";
-    ctx.fillStyle = "#5c6b85";
+    ctx.fillStyle = COLORS.label;
     ctx.textAlign = "center";
     for (const f of floorLabels) ctx.fillText(f.text, f.x, f.y);
     ctx.restore();
@@ -246,7 +253,7 @@
     $("stAlarmBox").classList.toggle("warnonly", n > 0 && crit === 0);
     $("alarmCount").textContent = n;
     $("alarmCount").classList.toggle("hot", n > 0);
-    document.title = n ? `(${n}) ${crit ? "🔴" : "🟠"} NetMon` : "NetMon";
+    document.title = n ? `(${n}) ${crit ? "🔴" : "🟠"} ${brandName}` : brandName;
     $("demoBadge").hidden = !S.demo;
     $("demoFail").hidden = !S.demo || !isAdmin();
   }
@@ -257,6 +264,36 @@
     $("logoutBtn").hidden = !S.me.auth_enabled;
   }
   $("logoutBtn").onclick = async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); location.href = "/login"; };
+
+  // ------------------------------------------------------------------ theme, compact, branding
+  let brandName = "NetMon";
+  if (window.NetMonBrand) window.NetMonBrand.then((b) => { brandName = b.name || "NetMon"; renderStats(); });
+  const paintTheme = () => {
+    const light = document.documentElement.dataset.theme === "light";
+    $("themeBtn").textContent = light ? "☀️" : "🌙";
+    $("themeBtn").title = light ? "Switch to dark" : "Switch to light";
+  };
+  $("themeBtn").onclick = () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    store.set("netmon.theme", next);
+    COLORS = PALETTES[next];
+    network.setOptions({ nodes: { font: { color: COLORS.font, bold: { color: COLORS.bold } } } });
+    nodes.clear(); edges.clear(); needFit = true; renderTopology();
+    paintTheme();
+  };
+  const paintCompact = () => { $("compactBtn").classList.toggle("on", document.body.classList.contains("compact")); };
+  $("compactBtn").onclick = () => {
+    const on = !document.body.classList.contains("compact");
+    document.body.classList.toggle("compact", on);
+    store.set("netmon.compact", on ? "1" : "0");
+    paintCompact();
+    setTimeout(() => network.fit({ animation: false }), 250);
+  };
+  paintTheme(); paintCompact();
+  // keep the sticky alarm banner just under the header, whatever its height
+  new ResizeObserver(([e]) => document.documentElement.style.setProperty("--header-h", `${Math.ceil(e.target.getBoundingClientRect().height)}px`))
+    .observe(document.querySelector(".top"));
 
   // ------------------------------------------------------------------ alarms
   const sevIcon = (a) => a.severity === "warning" ? "🟠" : a.port ? "🔴" : "⛔";
@@ -466,7 +503,7 @@
     }).join("");
 
     $("pHead").innerHTML = `<tr><th>Port</th><th>Description</th><th>Status</th><th>VLAN</th><th>Speed</th>
-      <th class="num">In</th><th class="num">Out</th><th class="num">Util</th><th class="num">PoE</th><th class="num">Errors</th>
+      <th class="num">In</th><th class="num">Out</th><th class="num">Util</th><th class="num">PoE</th><th class="num" title="FCS/CRC errors since the switch booted">CRC</th><th class="num" title="All input + output errors since the switch booted">Errors</th>
       <th>Patch / location</th><th>Neighbor (CDP)</th><th>Last change</th></tr>`;
     const q = $("pFilter").value.trim().toLowerCase();
     const rows = d.ports.filter((p) => {
@@ -495,12 +532,13 @@
         <td class="num">${p.oper === "up" ? fmtBps(p.out_bps) : "—"}</td>
         <td class="num ${hot ? "err-n" : ""}">${p.util != null ? p.util.toFixed(p.util < 10 ? 1 : 0) + "%" : "—"}</td>
         <td class="num">${p.poe_w ? p.poe_w.toFixed(1) + " W" : "—"}</td>
-        <td class="num ${p.in_errors + p.out_errors ? "err-n" : "muted"}">${p.in_errors + p.out_errors}</td>
+        <td class="num ${p.crc ? "err-n" : "muted"}">${(p.crc || 0).toLocaleString()}</td>
+        <td class="num ${p.in_errors + p.out_errors ? "err-n" : "muted"}">${(p.in_errors + p.out_errors).toLocaleString()}</td>
         <td>${p.patch ? `${esc(p.patch.panel)}/${p.patch.panel_port}<span class="muted"> ${esc(p.patch.location || "")}</span>` : `<span class="muted">—</span>`}</td>
         <td>${p.neighbor ? `${esc(p.neighbor.device.split(".")[0])} <span class="muted mono">${esc(p.neighbor.port)}</span>` : `<span class="muted">—</span>`}</td>
         <td class="muted">${p.last_change ? ago(p.last_change) : "—"}</td>
       </tr>`;
-    }).join("") || `<tr><td colspan="13" class="empty">No ports match.</td></tr>`;
+    }).join("") || `<tr><td colspan="14" class="empty">No ports match.</td></tr>`;
     if (scroll && S.selPort) {
       const tr = $("pBody").querySelector(`tr[data-port="${CSS.escape(S.selPort)}"]`);
       if (tr) tr.scrollIntoView({ block: "center" });
@@ -565,7 +603,7 @@
       tip.innerHTML = `<b>${esc(p.name)} — ${esc(p.oper.toUpperCase())}${p.admin !== "up" ? " (shutdown)" : ""}</b>
         ${p.alias ? esc(p.alias) + "<br>" : ""}${p.patch ? esc(patchText(p)) + "<br>" : ""}
         ${p.trunk ? "Trunk" : p.vlan != null ? "VLAN " + esc(p.vlan) : ""} ${p.oper === "up" ? "· " + fmtSpeed(p.speed) : ""}
-        ${p.oper === "up" ? `<br>In ${fmtBps(p.in_bps)} · Out ${fmtBps(p.out_bps)}` : ""}${p.poe_w ? `<br>PoE ${p.poe_w} W` : ""}
+        ${p.oper === "up" ? `<br>In ${fmtBps(p.in_bps)} · Out ${fmtBps(p.out_bps)}` : ""}${p.poe_w ? `<br>PoE ${p.poe_w} W` : ""}${p.crc || p.in_errors + p.out_errors ? `<br>CRC ${p.crc || 0} · errors ${p.in_errors + p.out_errors}` : ""}
         ${p.neighbor ? `<br>→ ${esc(p.neighbor.device)} ${esc(p.neighbor.port)}` : ""}`;
       tip.hidden = false;
     }

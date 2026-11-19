@@ -26,6 +26,9 @@ A small, self-hosted monitoring system for Cisco switches:
 | **Compliance** | Best-practice checks per switch: NTP, location and contact, unused ports shut down, descriptions, VLAN 1, errors, software version, uptime. |
 | **Mobile page** | `/m`: alarms and switch status, sized for a phone. |
 | **VLAN changes** | An event when an access port's VLAN changes. |
+| **CRC errors** | A CRC column per port (EtherLike-MIB), plus an alarm when CRC errors keep growing. |
+| **HTTPS** | `python -m netmon -c config.yaml cert --host <server-ip>` creates a certificate; set `web.tls_cert` and `web.tls_key` in the config. Login cookies then only travel encrypted. |
+| **Look** | 🌙/☀️ dark or light, ▤ compact mode for NOC screens, and your company name, colour and logo (`branding:` in the config). |
 
 Config backup over SSH is **not included**. It needs write-level access and a new dependency, so it waits for security approval.
 

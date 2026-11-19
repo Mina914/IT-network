@@ -6,6 +6,7 @@ secret-looking key in this file makes NetMon refuse to start.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -117,6 +118,14 @@ class HistoryCfg:
     keep_hourly_days: int = 90
 
 
+@dataclass
+class BrandingCfg:
+    name: str = "NetMon"
+    subtitle: str = "Building network monitor"
+    accent: str = ""                         # company colour, e.g. "#e30613"
+    logo: str = ""                           # path to a .png/.jpg/.svg file
+
+
 def _dc(cls, d: dict | None, name: str):
     obj = cls()
     for k, v in (d or {}).items():
@@ -144,9 +153,12 @@ class Config:
     inventory: InventoryCfg = field(default_factory=InventoryCfg)
     history: HistoryCfg = field(default_factory=HistoryCfg)
     patch_panels_csv: str = ""
+    branding: BrandingCfg = field(default_factory=BrandingCfg)
     alerts: AlertsCfg = field(default_factory=AlertsCfg)
     devices: list[Device] = field(default_factory=list)
     dashboard_url: str = ""
+    tls_cert: str = ""                   # HTTPS certificate (PEM)
+    tls_key: str = ""                    # HTTPS private key (PEM), readable only by NetMon
 
 
 def _snmp_from(d: dict | None, base: SnmpV3 | None = None) -> SnmpV3:
@@ -170,6 +182,17 @@ def load_config(path: str | Path) -> Config:
     cfg.web_host = web.get("host", cfg.web_host)
     cfg.web_port = int(web.get("port", cfg.web_port))
     cfg.dashboard_url = web.get("dashboard_url", "")
+    base = Path(path).resolve().parent
+    for attr in ("tls_cert", "tls_key"):
+        v = web.get(attr, "") or ""
+        if v:
+            fp = Path(v) if Path(v).is_absolute() else base / v
+            if not fp.is_file():
+                raise ValueError(f"web.{attr}: {fp} not found (create one with: python -m netmon -c <config> cert)")
+            v = str(fp)
+        setattr(cfg, attr, v)
+    if bool(cfg.tls_cert) != bool(cfg.tls_key):
+        raise ValueError("web.tls_cert and web.tls_key must be set together")
     cfg.demo = bool(raw.get("demo", False))
     cfg.db_path = raw.get("db_path", cfg.db_path)
     cfg.allow_weak_crypto = bool(raw.get("allow_weak_crypto", False))
@@ -179,8 +202,22 @@ def load_config(path: str | Path) -> Config:
     cfg.inventory = _dc(InventoryCfg, raw.get("inventory"), "inventory")
     cfg.history = _dc(HistoryCfg, raw.get("history"), "history")
     cfg.patch_panels_csv = raw.get("patch_panels_csv", "") or ""
+    cfg.branding = _dc(BrandingCfg, raw.get("branding"), "branding")
+    b = cfg.branding
+    b.name, b.subtitle = str(b.name)[:40], str(b.subtitle)[:80]
+    if b.accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(b.accent)):
+        raise ValueError("branding.accent must be a colour like \"#0284c7\"")
+    if b.logo:
+        lp = Path(b.logo)
+        if not lp.is_absolute():
+            lp = Path(path).resolve().parent / lp
+        if lp.suffix.lower() not in (".png", ".jpg", ".jpeg", ".svg") or not lp.is_file():
+            raise ValueError(f"branding.logo: {lp} must be an existing .png, .jpg or .svg file")
+        b.logo = str(lp)
     if cfg.environment == "production" and not cfg.auth.enabled:
         raise ValueError("auth.enabled must be true in production")
+    if cfg.tls_cert:
+        cfg.auth.secure_cookies = True          # the session cookie never travels over plain HTTP
 
     polling = raw.get("polling", {})
     cfg.poll_interval = int(polling.get("interval_seconds", cfg.poll_interval))

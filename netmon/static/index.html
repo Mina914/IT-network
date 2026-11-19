@@ -6,15 +6,16 @@
 <title>NetMon</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b1220'/><circle cx='16' cy='9' r='4' fill='%2334d399'/><circle cx='8' cy='23' r='4' fill='%2334d399'/><circle cx='24' cy='23' r='4' fill='%2334d399'/><path d='M16 9L8 23M16 9l8 14' stroke='%2334d399' stroke-width='2'/></svg>">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/brand.js"></script>
 <script src="/static/vendor/vis-network.min.js"></script>
 </head>
 <body>
 <header class="top">
   <div class="brand">
-    <span class="logo">◉</span>
+    <span class="logo" id="brandLogo">◉</span>
     <div>
-      <div class="title">NetMon</div>
-      <div class="sub">Building network monitor</div>
+      <div class="title" id="brandName">NetMon</div>
+      <div class="sub" id="brandSub">Building network monitor</div>
     </div>
     <span id="demoBadge" class="badge demo" hidden>DEMO</span>
     <button id="demoFail" class="btn small ghost" hidden title="Break a random uplink for 60 seconds">⚡ Simulate link failure</button>
@@ -26,6 +27,8 @@
     <div class="stat alarm" id="stAlarmBox"><span class="k">Active alarms</span><span class="v" id="stAlarms">0</span></div>
   </div>
   <div class="tools">
+    <button id="themeBtn" class="btn ghost icon" title="Light / dark">🌙</button>
+    <button id="compactBtn" class="btn ghost icon" title="Compact view">▤</button>
     <button id="soundBtn" class="btn ghost" title="Play a sound on new alarms">🔇 Sound off</button>
     <span class="conn" id="conn"><span class="dot"></span><span id="connText">Connecting…</span></span>
   </div>

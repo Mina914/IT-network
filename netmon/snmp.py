@@ -58,6 +58,7 @@ COLUMNS = {
     "out_octets": "1.3.6.1.2.1.31.1.1.1.10",
     "speed":      "1.3.6.1.2.1.31.1.1.1.15",
     "alias":      "1.3.6.1.2.1.31.1.1.1.18",
+    "crc":        "1.3.6.1.2.1.10.7.2.1.3",           # EtherLike-MIB dot3StatsFCSErrors (CRC)
     "vlan":       "1.3.6.1.4.1.9.9.68.1.2.2.1.2",     # vmVlan
     "trunk":      "1.3.6.1.4.1.9.9.46.1.6.1.1.14",    # vlanTrunkPortDynamicStatus
 }
@@ -239,6 +240,7 @@ class SnmpBackend:
                 trunk=g("trunk", 2) == 1,
                 in_errors=g("in_errors", 0),
                 out_errors=g("out_errors", 0),
+                crc=g("crc", 0),
                 in_octets=g("in_octets", 0),
                 out_octets=g("out_octets", 0),
                 neighbor=neighbors.get(i),

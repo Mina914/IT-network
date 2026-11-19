@@ -27,7 +27,8 @@ log = logging.getLogger("netmon")
 STATIC = Path(__file__).parent / "static"
 
 # Pages and files reachable without logging in (the login page itself).
-PUBLIC = {"/login", "/api/login", "/api/auth/status", "/static/login.js", "/static/login.css"}
+PUBLIC = {"/login", "/api/login", "/api/auth/status", "/api/branding", "/brand/logo",
+          "/static/login.js", "/static/login.css", "/static/brand.js"}
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
                                "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
@@ -213,6 +214,8 @@ def create_app(cfg: Config) -> FastAPI:
         else:
             resp = await call_next(request)
         resp.headers.update(SECURITY_HEADERS)
+        if cfg.tls_cert:
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000"
         return resp
 
     # ------------------------------------------------------------------ pages
@@ -233,6 +236,18 @@ def create_app(cfg: Config) -> FastAPI:
         return FileResponse(STATIC / "report.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    # ------------------------------------------------------------------ branding
+    @app.get("/api/branding")
+    async def branding():
+        b = cfg.branding
+        return {"name": b.name, "subtitle": b.subtitle, "accent": b.accent, "has_logo": bool(b.logo)}
+
+    @app.get("/brand/logo")
+    async def brand_logo():
+        if not cfg.branding.logo:
+            raise HTTPException(404, "no logo configured")
+        return FileResponse(cfg.branding.logo)
 
     # ------------------------------------------------------------------ auth
     @app.get("/api/auth/status")

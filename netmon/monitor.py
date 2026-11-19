@@ -57,6 +57,7 @@ class Port:
     trunk: bool = False
     in_errors: int = 0
     out_errors: int = 0
+    crc: int = 0                     # FCS/CRC errors (EtherLike-MIB), since the switch booted
     in_octets: int = 0
     out_octets: int = 0
     in_bps: float = 0.0
@@ -196,8 +197,9 @@ class Monitor:
         return changed
 
     # ------------------------------------------------------------------ alarm rules
-    def _is_critical(self, dev: DeviceState, p: Port, link_ports=None) -> bool:
-        if self.cfg.alerts.alert_on == "all":
+    def _is_critical(self, dev: DeviceState, p: Port, link_ports=None, use_all=True) -> bool:
+        """use_all=False ignores alert_on: all, i.e. only real uplinks / important descriptions."""
+        if use_all and self.cfg.alerts.alert_on == "all":
             return True
         link_ports = link_ports if link_ports is not None else self._link_ports()
         if (dev.cfg.name, p.name) in link_ports:
@@ -368,10 +370,12 @@ class Monitor:
             self._port_changed(dev, p, old_oper, old_admin, source="snmp")
 
         if first:
-            # On start-up, alarm on important links that are already down.
+            # On start-up, alarm on important links that are already down. Ports that are
+            # down when monitoring starts are not alarmed just because alert_on is "all":
+            # a PC switched off overnight is not a failure; only a port going down is.
             link_ports = self._link_ports()
             for p in dev.ports.values():
-                if p.admin == "up" and not _is_up(p.oper) and self._is_critical(dev, p, link_ports):
+                if p.admin == "up" and not _is_up(p.oper) and self._is_critical(dev, p, link_ports, use_all=False):
                     self._raise(f"{name}|{p.name}", name, p.name, "critical",
                                 f"Link down: {name} {self._port_label(p)}")
                     self._event("critical", name, p.name, f"LINK DOWN {self._port_label(p)} (found at start-up)")
@@ -379,8 +383,9 @@ class Monitor:
             for key, alarm in list(self.active.items()):
                 if alarm["device"] == name and alarm["port"] and key == f"{name}|{alarm['port']}":
                     p = dev.port_by_name(alarm["port"])
-                    if p is None or _is_up(p.oper) or p.admin != "up":
-                        self._clear(key, "resolved while monitor was offline")
+                    if (p is None or _is_up(p.oper) or p.admin != "up"
+                            or not self._is_critical(dev, p, link_ports, use_all=False)):
+                        self._clear(key, "resolved while monitor was offline, or no longer an important port")
         self._publish_device(dev)
 
     # ------------------------------------------------------------------ health & port checks
@@ -450,11 +455,14 @@ class Monitor:
             if old is None:
                 continue
             delta = (p.in_errors - old.in_errors) + (p.out_errors - old.out_errors)
+            crc_delta = max(0, p.crc - old.crc)
             key = f"{name}|{p.name}|err"
-            if delta >= t.errors_per_poll:
+            if delta >= t.errors_per_poll or crc_delta >= t.errors_per_poll:
                 self._clean.pop(key, None)
                 if key not in self.active:
-                    msg = f"Errors increasing on {name} {self._port_label(p)}: +{delta} since last poll (cable/SFP?)"
+                    crc_txt = f", CRC +{crc_delta}" if crc_delta else ""
+                    msg = (f"Errors increasing on {name} {self._port_label(p)}: +{max(delta, crc_delta)} since last poll"
+                           f"{crc_txt} (cable/SFP/duplex?)")
                     self._event("warning", name, p.name, msg)
                     self._raise(key, name, p.name, "warning", msg)
             elif key in self.active:

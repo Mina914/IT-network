@@ -118,7 +118,9 @@ class Simulator:
                 p.in_octets += int(p.speed * 1e6 / 8 * dt * frac)
                 p.out_octets += int(p.speed * 1e6 / 8 * dt * frac * random.uniform(0.5, 1.0))
                 if random.random() < 0.01:
-                    p.in_errors += random.randint(1, 20)
+                    n = random.randint(1, 20)
+                    p.in_errors += n
+                    p.crc += n
             q = Port(**{k: getattr(p, k) for k in p.__dataclass_fields__})
             q.neighbor = dict(p.neighbor) if (p.neighbor and p.oper == "up") else None
             q.in_bps = q.out_bps = 0.0
@@ -191,6 +193,9 @@ class Simulator:
                 sp.p.alias, sp.p.vlan, sp.p.oper, sp.p.admin = "F2 Meeting Room TV", 1, "up", "up"
             for sp in self.sw[d.name].values():
                 sp.busy_until = 0.0
+                if sp.p.alias and "PC" in sp.p.alias and random.random() < 0.06:
+                    sp.p.crc = random.randint(50, 40000)          # an old bad patch cord
+                    sp.p.in_errors = sp.p.crc + random.randint(0, 50)
 
     def _new_mac(self, d, p):
         mac = "00:1b:%02x:%02x:%02x:%02x" % tuple(random.randrange(256) for _ in range(4))
@@ -374,7 +379,10 @@ class Simulator:
                     sp.p.vlan = 20 if sp.p.vlan == 10 else 10
             if random.random() < 0.01:
                 dev = random.choice([d.name for d in self.devices if d.role == "access"])
-                self.sw[dev][random.choice(["Te1/1/1", "Te1/1/2"])].p.in_errors += random.randint(200, 800)
+                n = random.randint(200, 800)
+                sp = self.sw[dev][random.choice(["Te1/1/1", "Te1/1/2"])]
+                sp.p.in_errors += n
+                sp.p.crc += n
             # very rarely a whole switch stops answering (power cut on a floor)
             if random.random() < 0.004:
                 dev = random.choice([d.name for d in self.devices if d.role == "access"])

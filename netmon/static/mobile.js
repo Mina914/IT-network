@@ -15,7 +15,8 @@
     const devs = [...S.devices.values()];
     $("nSw").textContent = `${devs.filter((d) => d.status !== "down").length}/${devs.length}`;
     $("nLk").textContent = `${S.links.filter((l) => l.status === "up").length}/${S.links.length}`;
-    document.title = al.length ? `(${al.length}) NetMon` : "NetMon";
+    const nm = (document.getElementById("brandName") || {}).textContent || "NetMon";
+    document.title = al.length ? `(${al.length}) ${nm}` : nm;
     $("alarms").innerHTML = al.length ? al.map((a) => `
       <div class="al ${a.severity} ${a.acked_by ? "acked" : ""}">
         <div class="m">${a.severity === "warning" ? "🟠" : "🔴"} ${esc(a.message)}</div>

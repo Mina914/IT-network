@@ -20,7 +20,7 @@ secrets:
 auth:
   enabled: true
 
-patch_panels_csv: patch-panels.example.csv
+# patch_panels_csv: patch-panels.csv     # switch names in it must match the devices below
 
 polling:
   interval_seconds: 15

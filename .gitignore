@@ -5,3 +5,6 @@ config.yaml
 *.db
 *.db-journal
 .env
+*.pem
+*.key
+home-secrets.db

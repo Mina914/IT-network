@@ -25,7 +25,8 @@ class NoNotify:
 
 
 def make_monitor(tmp_path, **kw):
-    cfg = Config(db_path=str(tmp_path / "t.db"), alerts=AlertsCfg(notify_delay_seconds=0), **kw)
+    kw.setdefault("alerts", AlertsCfg(notify_delay_seconds=0))
+    cfg = Config(db_path=str(tmp_path / "t.db"), **kw)
     m = Monitor(cfg, Database(cfg.db_path), NoNotify())
     m.add_device(Device("CORE", "10.0.0.1", "core", 0))
     m.add_device(Device("F1-SW1", "10.0.1.11", "access", 1))
@@ -301,3 +302,80 @@ def test_report_merges_both_ends_of_a_link(tmp_path):
     assert link["outages"] == 1 and link["downtime_s"] == 600            # counted once, not twice
     assert link["availability"] == pytest.approx(100 * (1 - 600 / 86400), abs=0.001)
     assert reports.merge([[0, 5], [3, 8], [10, 12]]) == [[0, 8], [10, 12]]
+
+
+def test_alert_on_all_does_not_alarm_ports_already_down_at_startup(tmp_path):
+    async def go():
+        m = make_monitor(tmp_path, alerts=AlertsCfg(alert_on="all", notify_delay_seconds=0))
+        m.apply_snapshot("F1-SW1", snap(pc(5, oper="down"), up(oper="down", neighbor=None, alias="UPLINK to CORE")))
+        assert "F1-SW1|Gi1/0/5" not in m.active          # a PC that is off is not a failure
+        assert "F1-SW1|Te1/1/1" in m.active              # an uplink that is down is
+        m.apply_snapshot("F1-SW1", snap(pc(5, oper="up"), up(oper="down", neighbor=None, alias="UPLINK to CORE")))
+        m.apply_snapshot("F1-SW1", snap(pc(5, oper="down"), up(oper="down", neighbor=None, alias="UPLINK to CORE")))
+        assert "F1-SW1|Gi1/0/5" in m.active               # going down while monitored still alarms
+    run(go())
+
+
+def test_stale_alarms_cleared_on_restart(tmp_path):
+    async def go():
+        m = make_monitor(tmp_path)
+        a = m.db.raise_alarm("F1-SW1|Gi1/0/5", "F1-SW1", "Gi1/0/5", "critical", "Link down")
+        m2 = make_monitor(tmp_path)
+        assert "F1-SW1|Gi1/0/5" in m2.active
+        m2.apply_snapshot("F1-SW1", snap(pc(5, oper="down")))     # still down, but just a PC port
+        assert "F1-SW1|Gi1/0/5" not in m2.active
+    run(go())
+
+
+# ================================================================ CRC, branding, HTTPS
+def test_crc_in_error_alarm(tmp_path):
+    async def go():
+        m = make_monitor(tmp_path)
+        m.apply_snapshot("CORE", snap())
+        m.apply_snapshot("F1-SW1", snap(up(crc=0)))
+        m.apply_snapshot("F1-SW1", snap(up(crc=400, in_errors=400)))
+        assert "CRC +400" in m.active["F1-SW1|Te1/1/1|err"]["message"]
+        assert m.device_dict(m.devices["F1-SW1"])["ports"][0]["crc"] == 400
+    run(go())
+
+
+def test_branding_validation(tmp_path):
+    from netmon.config import load_config
+    (tmp_path / "logo.png").write_bytes(b"\x89PNG")
+    base = "devices:\n  - {name: SW1, host: 10.0.0.1}\n"
+    cfg = load_config(write_cfg(tmp_path, "branding: {name: ACME NOC, accent: '#e30613', logo: logo.png}\n" + base))
+    assert cfg.branding.name == "ACME NOC" and cfg.branding.logo.endswith("logo.png")
+    for bad in ("branding: {accent: red}\n", "branding: {logo: missing.png}\n", "branding: {colour: x}\n"):
+        with pytest.raises(ValueError):
+            load_config(write_cfg(tmp_path, bad + base))
+
+
+def write_cfg(tmp_path, text):
+    p = tmp_path / "c.yaml"
+    p.write_text(text)
+    return p
+
+
+def test_https_certificate_and_config(tmp_path):
+    import argparse, os, stat
+    from cryptography import x509
+    from netmon.__main__ import cert_command
+    from netmon.config import load_config
+    cfgp = write_cfg(tmp_path, "web: {tls_cert: netmon-cert.pem, tls_key: netmon-key.pem}\ndevices:\n  - {name: SW1, host: 10.0.0.1}\n")
+    with pytest.raises(ValueError):
+        load_config(cfgp)                                       # files don't exist yet
+    cert_command(argparse.Namespace(config=str(cfgp), host=["10.6.2.67", "netmon.corp.local"], force=False))
+    key = tmp_path / "netmon-key.pem"
+    if os.name == "posix":
+        assert stat.S_IMODE(key.stat().st_mode) == 0o600        # only the owner can read the private key
+    cert = x509.load_pem_x509_certificate((tmp_path / "netmon-cert.pem").read_bytes())
+    sans = [str(v) for v in cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value]
+    assert "10.6.2.67" in " ".join(sans) and "netmon.corp.local" in " ".join(sans)
+    cfg = load_config(cfgp)
+    assert cfg.tls_cert and cfg.auth.secure_cookies is True       # cookie only over HTTPS
+    with pytest.raises(SystemExit):
+        cert_command(argparse.Namespace(config=str(cfgp), host=None, force=False))   # won't overwrite
+
+
+def test_hsts_only_with_tls(client):
+    assert "strict-transport-security" not in client.get("/login").headers

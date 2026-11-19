@@ -70,7 +70,7 @@ def build(monitor, history, rng: str = "week", now: float | None = None) -> dict
         for p in d.ports.values():
             n = p.in_errors + p.out_errors
             if n:
-                errors.append({"device": name, "port": p.name, "description": p.alias, "errors": n})
+                errors.append({"device": name, "port": p.name, "description": p.alias, "errors": n, "crc": p.crc})
     errors.sort(key=lambda x: -x["errors"])
 
     speeds = {(n, p.name): p.speed for n, d in monitor.devices.items() for p in d.ports.values() if p.speed}

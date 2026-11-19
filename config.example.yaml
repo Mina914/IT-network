@@ -11,7 +11,19 @@ web:
   host: 0.0.0.0
   port: 8080
   # Link used in email / Teams messages ("Open dashboard")
-  dashboard_url: "http://10.10.0.50:8080"
+  dashboard_url: "https://10.10.0.50:8080"
+  # HTTPS (strongly recommended). Use your company CA's certificate, or create a
+  # self-signed one with:  python -m netmon -c config.yaml cert --host 10.10.0.50
+  # then remove the # from these two lines:
+  # tls_cert: netmon-cert.pem
+  # tls_key: netmon-key.pem          # private key: readable only by the netmon user
+
+# Your company's name, colour and logo on every page
+branding:
+  name: NetMon
+  subtitle: Building network monitor
+  accent: ""                         # e.g. "#e30613"
+  logo: ""                           # e.g. logo.png (.png, .jpg or .svg)
 
 db_path: netmon.db
 
