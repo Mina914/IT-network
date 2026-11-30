@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import compliance, ops, reports
+from . import compliance, ops, reports, servicedesk
 from .auth import COOKIE, Auth, AuthError
 from .config import Config
 from .db import Database
@@ -244,6 +244,7 @@ def create_app(cfg: Config) -> FastAPI:
                                           {d.name: d.floor for d in devices})
     for d in devices:
         monitor.add_device(d)
+    desk = servicedesk.build(monitor, cfg, cfg.demo)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -308,6 +309,10 @@ def create_app(cfg: Config) -> FastAPI:
         if cfg.auth.enabled and not auth.has_users():
             log.warning("no dashboard users yet: create one with  python -m netmon -c <config> user add <name> --role admin")
 
+        if desk.enabled:
+            background.append(asyncio.create_task(desk.loop(12 if cfg.demo else 30)))
+            log.info("service desk: %s", "demo tickets" if cfg.demo else f"Jitbit at {cfg.jitbit.url} (read-only)")
+
         async def housekeeping():
             while True:
                 await asyncio.sleep(600)
@@ -323,6 +328,8 @@ def create_app(cfg: Config) -> FastAPI:
         for t in background:
             t.cancel()
         history.flush()
+        if desk.client is not None:
+            await desk.client.aclose()
         if syslog_transport:
             syslog_transport.close()
 
@@ -331,6 +338,7 @@ def create_app(cfg: Config) -> FastAPI:
     app.state.verifier = None
     app.state.auth = auth
     app.state.sim = sim
+    app.state.servicedesk = desk
 
     def user_of(request: Request) -> dict:
         return request.state.user
@@ -385,6 +393,10 @@ def create_app(cfg: Config) -> FastAPI:
     @app.get("/latest")
     async def latest_page():
         return FileResponse(STATIC / "latest.html")
+
+    @app.get("/tickets")
+    async def tickets_page():
+        return FileResponse(STATIC / "tickets.html")
 
     @app.get("/report")
     async def report_page():
@@ -552,6 +564,36 @@ def create_app(cfg: Config) -> FastAPI:
             return await asyncio.to_thread(reports.build, monitor, history, range)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    # ------------------------------------------------------------------ service desk (Jitbit, read-only)
+    @app.get("/api/servicedesk/summary")
+    async def sd_summary():
+        return await asyncio.to_thread(desk.summary)
+
+    @app.get("/api/servicedesk/tickets")
+    async def sd_tickets(hours: float = 24, network: str = "", open: bool = False, floor: int | None = None,
+                         q: str = "", linked: bool = False):
+        net = {"": None, "1": True, "0": False}.get(network)
+        if network not in ("", "1", "0"):
+            raise HTTPException(400, "network must be 1, 0 or empty")
+        return await asyncio.to_thread(desk.tickets, min(max(hours, 1), 24 * 90), net, open, floor, q[:100], linked)
+
+    @app.get("/api/servicedesk/recurring")
+    async def sd_recurring(days: float = 0):
+        return await asyncio.to_thread(desk.recurring, min(max(days, 1), 90) if days else None)
+
+    @app.get("/api/servicedesk/alarm/{alarm_id}")
+    async def sd_alarm(alarm_id: int):
+        return await asyncio.to_thread(desk.for_alarm, alarm_id)
+
+    @app.post("/api/servicedesk/sync")
+    async def sd_sync(request: Request):
+        require_admin(request)
+        if not desk.enabled:
+            raise HTTPException(409, "the service desk is not connected (jitbit.enabled: false)")
+        if not desk.syncing:
+            monitor._spawn(desk.sync())
+        return {"started": True}
 
     @app.post("/api/test-notify")
     async def test_notify(request: Request):

@@ -146,6 +146,21 @@ alerts:
   teams:
     enabled: false                        # URL = secret 'teams_webhook' in the secrets DB
 
+# Service desk: read-only Jitbit tickets (GET requests only). The API token is NOT here: it is the
+# secret 'jitbit_token' in the secrets database, or a file only the NetMon user can read.
+jitbit:
+  enabled: false
+  url: https://helpdesk.yourcompany.local/helpdesk   # without /api
+  # token_file: /etc/netmon/credentials/jitbit-token  # (root/netmon, 0600) if not in the secrets DB
+  # ca_bundle: /etc/netmon/company-root-ca.pem        # company / Fortinet root CA, if needed
+  poll_interval_seconds: 300
+  network_categories: []          # Jitbit categories that are always network, e.g. ["Network"]
+  locations: []                   # e.g. [{match: "Finance", floor: 3}, {match: "Reception", switch: F1-SW1}]
+  spike:
+    window_minutes: 30
+    floor_threshold: 4            # network tickets from one floor in the window -> Average problem
+    total_threshold: 8            # network tickets from anywhere in the window
+
 # role: core | distribution | access   floor: number shown on the map
 # host: the switch management IP (must be the SOURCE IP of its syslog messages)
 devices:

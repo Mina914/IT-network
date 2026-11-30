@@ -20,7 +20,7 @@ def problem_level(alarm: dict) -> str:
         kind = key.split("|#", 1)[1].split(":")[0]
         if sev == "critical":
             return "high"
-        return "average" if kind in ("temp", "fan", "psu", "loss") else "warning"
+        return "average" if kind in ("temp", "fan", "psu", "loss", "tickets") else "warning"
     if sev == "critical":
         return "high"                                                # uplink / important port down
     return "warning"                                                 # utilisation, errors

@@ -74,7 +74,7 @@
       { key: "mobile", label: "Mobile view", href: "/m", icon: "phone", hint: "Alarms and switch status for a phone" },
     ] },
     { group: "Sources", items: [
-      { key: "jitbit", label: "Service desk", icon: "ticket", soon: true, hint: "Jitbit tickets: read-only integration, not connected" },
+      { key: "tickets", label: "Service desk", href: "/tickets", icon: "ticket", hint: "Jitbit tickets linked to network problems (read-only)" },
       { key: "zabbix", label: "Zabbix", icon: "db", soon: true, hint: "Zabbix comparison: read-only integration, not connected" },
     ] },
   ];

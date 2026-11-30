@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>NetMon · Service desk</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23eceef1'/><g fill='none' stroke='%2308090b' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
+<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ui.css">
+<link rel="stylesheet" href="/static/ops.css">
+<link rel="stylesheet" href="/static/tickets.css">
+<script src="/static/brand.js"></script>
+</head>
+<body data-page="tickets">
+<main class="page">
+  <div class="page-head">
+    <div class="grow"><h2>Service desk</h2><p>Jitbit tickets read every few minutes (read-only), sorted into network and other issues, linked to the network problems NetMon saw at the same time and place.</p></div>
+    <span class="updated" id="updated"></span>
+    <button id="syncBtn" class="btn admin-only" hidden><svg class="ico sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Sync now</span></button>
+  </div>
+  <div class="sd-conn" id="conn"></div>
+  <section class="panel sd-setup" id="setup" hidden>
+    <div class="panel-head"><h3>Connect Jitbit</h3></div>
+    <div class="panel-body">
+      <p>NetMon only reads tickets (GET requests). It never creates, changes or closes one.</p>
+      <ol>
+        <li>In Jitbit, sign in with a technician account (read-only if you have one), open your profile and copy the <b>API token</b>.</li>
+        <li>Save the token alone in a text file that only you can read, for example <code>C:\Users\you\netmon\jitbit-token.txt</code>. Don't put it in config.yaml or send it to anyone.</li>
+        <li>Add this to config.yaml and restart NetMon:</li>
+      </ol>
+<pre>jitbit:
+  enabled: true
+  url: https://helpdesk.company.local/helpdesk   # your Jitbit address, without /api
+  token_file: C:\Users\you\netmon\jitbit-token.txt
+  # ca_bundle: C:\Users\you\netmon\company-root-ca.pem   # if the certificate is not trusted</pre>
+    </div>
+  </section>
+  <div id="main" hidden>
+    <div class="vbar sd-tiles" id="tiles"></div>
+    <div id="spikes"></div>
+    <section class="panel">
+      <div class="toolbar">
+        <div class="seg" id="kind"><button data-v="1" class="on">Network</button><button data-v="">All tickets</button><button data-v="linked">Linked to problems</button></div>
+        <div class="seg" id="range"><button data-v="24" class="on">24 hours</button><button data-v="168">7 days</button><button data-v="720">30 days</button></div>
+        <label class="check"><input type="checkbox" id="openOnly"> Open only</label>
+        <div class="search grow"><svg class="ico sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="q" class="input" placeholder="Subject, user, category, switch or #id"></div>
+      </div>
+      <div class="table-wrap">
+        <table class="data sd-table stack">
+          <thead><tr><th>Opened</th><th>Ticket</th><th>User</th><th>Where</th><th>Status</th><th>Network problem at that time</th></tr></thead>
+          <tbody id="rows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel sd-rec">
+      <div class="panel-head"><h3>Recurring issues</h3><span class="muted small" id="recNote"></span>
+        <div class="end"><div class="seg" id="recDays"><button data-v="7" class="on">7 days</button><button data-v="30">30 days</button></div></div></div>
+      <div class="sd-rec-grid" id="recurring"></div>
+    </section>
+  </div>
+</main>
+<script src="/static/shell.js"></script>
+<script src="/static/tickets.js"></script>
+</body>
+</html>
