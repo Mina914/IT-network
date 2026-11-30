@@ -140,6 +140,31 @@ no email/Teams message. Only the real cause alarms. A switch with a second worki
 never hidden. When the upstream switch comes back, NetMon reads the switches behind it at
 once; any that are still silent become a Disaster of their own.
 
+### Verify: proof that NetMon shows the truth
+
+**`/verify`** re-reads every switch on its own, with a separate SNMP session (no state shared
+with the poller) and a ping. Then it compares the reading with what NetMon shows and alarms:
+
+| Difference | Meaning |
+|---|---|
+| **False alarm** | NetMon alarms on a port or switch that is actually fine |
+| **Missed problem** | an important port or the switch is down, but NetMon shows it OK |
+| **Other difference** | any other port whose shown state is not the real one |
+| **Missed restart** | the switch restarted but NetMon still shows the old uptime |
+| Being confirmed | a change NetMon has already seen and is still confirming (not an error) |
+
+A difference only counts if a second reading a few seconds later agrees, so a port that
+changes while it is checked is shown as "changed while checking", not as a NetMon mistake.
+Every real difference is written to the event log and makes NetMon read that switch again.
+The page shows the accuracy (items that match / items checked), the last verified time of
+every switch, and a **Verify now** button (admins). It also runs by itself every 15 minutes
+(`verify.interval_seconds`). It is read-only: only `ifAdminStatus`, `ifOperStatus`,
+`sysUpTime` and ping.
+
+For a later comparison with Zabbix (or another tool), `netmon/verify.py` has a hook
+(`Verifier.external`) for a read-only source. Nothing is configured by default, and no data
+leaves the server.
+
 ### Problems and Latest data (Zabbix-style)
 
 - **`/problems`**: every problem with a Zabbix-style severity (Disaster, High, Average,
@@ -178,6 +203,7 @@ netmon/
   snmp.py        read-only SNMPv3 authPriv poller: IF-MIB, Cisco VLAN/trunk MIBs, CDP
   ping.py        ICMP availability (system ping command, no shell)
   ops.py         Problems (severity levels) and Latest data views
+  verify.py      independent re-reading of every switch to check what NetMon shows
   syslog.py      parses %LINK-3-UPDOWN / %LINEPROTO-5-UPDOWN for instant alarms
   monitor.py     state, topology learning, alarm rules
   notify.py      email + Teams (Adaptive Card)
@@ -191,7 +217,7 @@ deploy/          hardened systemd service (database password via LoadCredential)
 ```
 
 REST API: `GET /api/state`, `GET /api/problems?status=active|all&hours=24&min_level=warning&device=`,
-`GET /api/latest?device=`, `GET /api/devices/{name}`, `POST /api/devices/{name}/poll`,
+`GET /api/latest?device=`, `GET /api/verify`, `POST /api/verify?device=` (admin), `GET /api/devices/{name}`, `POST /api/devices/{name}/poll`,
 `GET /api/events`, `GET /api/alarms?history=true`, `POST /api/alarms/{id}/ack`,
 `DELETE /api/links/{id}` (remove a link from the map after re-cabling), `POST /api/test-notify`.
 

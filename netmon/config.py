@@ -130,6 +130,14 @@ class PingCfg:
 
 
 @dataclass
+class VerifyCfg:
+    """Independent re-reading of every switch to check that NetMon shows the truth."""
+    enabled: bool = True
+    interval_seconds: int = 900              # automatic run every 15 minutes (0 = only on demand)
+    concurrency: int = 4                     # switches verified at the same time
+
+
+@dataclass
 class BrandingCfg:
     name: str = "NetMon"
     subtitle: str = "Building network monitor"
@@ -167,6 +175,7 @@ class Config:
     inventory: InventoryCfg = field(default_factory=InventoryCfg)
     history: HistoryCfg = field(default_factory=HistoryCfg)
     ping: PingCfg = field(default_factory=PingCfg)
+    verify: VerifyCfg = field(default_factory=VerifyCfg)
     patch_panels_csv: str = ""
     branding: BrandingCfg = field(default_factory=BrandingCfg)
     alerts: AlertsCfg = field(default_factory=AlertsCfg)
@@ -217,6 +226,11 @@ def load_config(path: str | Path) -> Config:
     cfg.inventory = _dc(InventoryCfg, raw.get("inventory"), "inventory")
     cfg.history = _dc(HistoryCfg, raw.get("history"), "history")
     cfg.ping = _dc(PingCfg, raw.get("ping"), "ping")
+    cfg.verify = _dc(VerifyCfg, raw.get("verify"), "verify")
+    if int(cfg.verify.interval_seconds) and int(cfg.verify.interval_seconds) < 60:
+        raise ValueError("verify.interval_seconds must be 0 (on demand only) or at least 60")
+    if not 1 <= int(cfg.verify.concurrency) <= 16:
+        raise ValueError("verify.concurrency must be between 1 and 16")
     if not 1 <= int(cfg.ping.count) <= 10 or int(cfg.ping.interval_seconds) < 10 \
             or not 0.2 <= float(cfg.ping.timeout_seconds) <= 5:
         raise ValueError("ping: count 1-10, interval_seconds >= 10, timeout_seconds 0.2-5")
