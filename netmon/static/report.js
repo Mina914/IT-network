@@ -7,7 +7,8 @@
   const pct = (v) => `<span class="${v >= 99.9 ? "good" : v >= 99 ? "warn" : "bad"}">${v === 100 ? "100" : Math.min(v, 99.999).toFixed(3)}%</span>`;
   const dt = (t) => new Date(t * 1000).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   const fmtBps = (m) => m >= 1000 ? `${m / 1000}G` : `${m}M`;
-  const WARN = { cpu: "High CPU", mem: "High memory", temp: "Temperature", fan: "Fan", psu: "Power supply", poe: "PoE budget", util: "High utilisation", err: "Port errors" };
+  const WARN = { cpu: "High CPU", mem: "High memory", temp: "Temperature", fan: "Fan", psu: "Power supply", poe: "PoE budget", util: "High utilisation", err: "Port errors",
+    snmp: "SNMP not answering (ping OK)", loss: "Packet loss", rtt: "Slow ping" };
   let range = "week";
 
   async function load() {
@@ -20,6 +21,7 @@
     $("out").innerHTML = `
       <h1>Network availability report</h1>
       <p class="period">${dt(d.start)} – ${dt(d.end)} · ${s.switches} switches · ${s.links} uplinks</p>
+      ${d.full_period ? "" : `<p class="note">⚠ NetMon has only been monitoring for ${dur(d.monitored_s)} of the ${dur(d.requested_s)} asked for. Availability is calculated over the monitored time only.</p>`}
       <div class="kpis">
         <div class="kpi"><div class="k">Worst availability</div><div class="v">${pct(s.worst_availability)}</div></div>
         <div class="kpi"><div class="k">Uplink outages</div><div class="v">${s.link_outages}</div></div>

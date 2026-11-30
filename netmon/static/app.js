@@ -67,7 +67,7 @@
     for (const l of S.links) { s.add(`${l.a_device}|${l.a_port}`); s.add(`${l.b_device}|${l.b_port}`); }
     return s;
   };
-  const alarmKeys = () => new Set([...S.alarms.values()].filter((a) => a.severity === "critical").map((a) => a.key));
+  const alarmKeys = () => new Set([...S.alarms.values()].filter((a) => a.severity === "critical").flatMap((a) => [a.key, ...(a.also || [])]));
   const portClass = (dev, p, akeys) => {
     if (p.admin !== "up") return "admin";
     if (akeys.has(`${dev.name}|${p.name}`)) return "alarm";
@@ -197,8 +197,8 @@
       return {
         id: l.id, from: l.a_device, to: l.b_device,
         color: { color: down ? "#ef4444" : unk ? "#64748b" : "#22c55e", opacity: down ? 1 : 0.75, highlight: "#38bdf8", hover: "#38bdf8" },
-        width: down ? 3 : l.speed >= 10000 ? 2.5 : 1.5,
-        dashes: down ? [8, 6] : false,
+        width: down ? 5 : l.speed >= 10000 ? 2.5 : 1.5,
+        dashes: false,
         title: `${l.a_device} ${l.a_port}  ⇄  ${l.b_device} ${l.b_port}\nSpeed: ${fmtSpeed(l.speed)}\nStatus: ${l.status.toUpperCase()}`,
         _down: down,
       };
@@ -238,6 +238,15 @@
   // ------------------------------------------------------------------ header
   function renderStats() {
     const devs = [...S.devices.values()];
+    // before the first SNMP reading the counts would show a misleading 0/0
+    // a switch with no reading yet is neither up nor down: wait for every first reading
+    const waiting = devs.filter((d) => !d.last_poll && d.status === "unknown").length;
+    if (!S.loaded || waiting) {
+      ["stSw", "stLinks", "stPorts"].forEach((id) => { $(id).textContent = "…"; $(id).style.color = ""; $(id).title = waiting ? `Reading ${waiting} switch(es)…` : "Loading…"; });
+      $("demoBadge").hidden = !S.demo;
+      return;
+    }
+    ["stSw", "stLinks", "stPorts"].forEach((id) => { $(id).title = ""; });
     const up = devs.filter((d) => d.status === "up" || d.status === "warning").length;
     $("stSw").textContent = `${up}/${devs.length}`;
     const lu = S.links.filter((l) => l.status === "up").length;
@@ -245,7 +254,7 @@
     $("stLinks").style.color = lu < S.links.length ? "var(--down)" : "";
     $("stSw").style.color = up < devs.length ? "var(--down)" : "";
     let pu = 0, pt = 0;
-    devs.forEach((d) => { pu += d.ports_up; pt += d.ports_total; });
+    devs.filter((d) => d.last_poll).forEach((d) => { pu += d.ports_up; pt += d.ports_total; });
     $("stPorts").textContent = `${pu}/${pt}`;
     const n = S.alarms.size;
     const crit = [...S.alarms.values()].filter((a) => a.severity === "critical").length;
@@ -310,7 +319,7 @@
             <div class="msg">${sevIcon(a)} ${esc(a.message)}</div>
             <div class="dur" data-since="${a.raised_ts}">${fmtDur(Date.now() / 1000 - a.raised_ts)}</div>
           </div>
-          <div class="meta">Since ${fmtTime(a.raised_ts)}${a.acked_by ? ` · Acknowledged by <b>${esc(a.acked_by)}</b>` : ""}</div>
+          <div class="meta">Since ${fmtTime(a.raised_ts)}${a._acking ? " · Acknowledging…" : a.acked_by ? ` · Acknowledged by <b>${esc(a.acked_by)}</b>` : ""}</div>
           ${a.acked_by || !isAdmin() ? "" : `<div style="margin-top:8px"><button class="btn small danger" data-ack="${a.id}">Acknowledge</button></div>`}
         </div>`).join("");
     }
@@ -318,12 +327,23 @@
   }
   $("alarmList").addEventListener("click", (e) => {
     const ack = e.target.closest("[data-ack]");
-    if (ack) { e.stopPropagation(); doAck([+ack.dataset.ack]); return; }
+    if (ack) { e.stopPropagation(); doAck([+ack.dataset.ack], ack); return; }
     const it = e.target.closest(".alarm-item");
     if (it) openDrawer(it.dataset.dev, it.dataset.port || null);
   });
-  async function doAck(ids) {
-    for (const id of ids) await api(`/api/alarms/${id}/ack`, { method: "POST" }).catch((e) => alert(e.message));
+  async function doAck(ids, btn) {
+    // instant feedback: the server confirms through the websocket a moment later
+    ids.forEach((id) => { const a = S.alarms.get(id); if (a && !a.acked_by) S.alarms.set(id, { ...a, acked_by: "…", _acking: true }); });
+    if (btn) { btn.disabled = true; btn.textContent = "Acknowledging…"; }
+    render();
+    for (const id of ids) {
+      await api(`/api/alarms/${id}/ack`, { method: "POST" }).catch((e) => {
+        const a = S.alarms.get(id); if (a && a._acking) S.alarms.set(id, { ...a, acked_by: null, _acking: false });
+        alert(e.message);
+      });
+    }
+    if (btn) btn.disabled = false;
+    render();
   }
   function renderBanner() {
     const un = [...S.alarms.values()].filter((a) => !a.acked_by && a.severity === "critical").sort((a, b) => b.raised_ts - a.raised_ts);
@@ -331,7 +351,8 @@
     if (un.length) {
       $("bannerText").textContent = `${un[0].message}${un.length > 1 ? `   ·   +${un.length - 1} more unacknowledged` : ""}`;
       $("bannerAck").textContent = un.length > 1 ? "Acknowledge all" : "Acknowledge";
-      $("bannerAck").onclick = () => doAck(un.map((a) => a.id));
+      $("bannerAck").disabled = false;
+      $("bannerAck").onclick = (e) => doAck(un.map((a) => a.id), e.currentTarget);
     }
   }
   setInterval(() => {
@@ -617,9 +638,15 @@
   });
   $("dFace").addEventListener("mouseleave", () => { tip.hidden = true; });
   const selectPort = (name) => {
-    S.selPort = name; S.portFilter = "all"; $("pFilter").value = "";
-    $("pSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("active", x.dataset.f === "all"));
-    renderDrawer(true); loadChart();
+    // keep the user's filter; only scroll when the port row is not already on screen
+    S.selPort = name;
+    renderDrawer(false); loadChart();
+    const tr = $("pBody").querySelector(`tr[data-port="${CSS.escape(name)}"]`);
+    if (tr) {
+      const r = tr.getBoundingClientRect(), box = tr.closest(".table-wrap, .drawer-body, aside") || document.documentElement;
+      const b = box.getBoundingClientRect();
+      if (r.top < b.top || r.bottom > b.bottom) tr.scrollIntoView({ block: "nearest" });
+    }
   };
   $("dFace").addEventListener("click", (e) => {
     const el = e.target.closest(".fp"); if (!el) return;
@@ -732,7 +759,18 @@
     const tr = e.target.closest("tr[data-dev]"); if (tr) openDrawer(tr.dataset.dev, tr.dataset.port);
   }));
 
-  // health
+  // health: the dot reflects hardware health only (not port or uplink alarms)
+  function healthDot(d, h, t) {
+    if (d.status === "down" || d.reachable === false) return `<span class="sdot down" title="Not reachable"></span>`;
+    if (!d.last_poll) return `<span class="sdot unknown" title="No reading yet"></span>`;
+    const states = [h.tempState, h.fans ? h.fanState : "ok", h.psus ? h.psuState : "ok"];
+    const over = (v, lim) => v != null && v >= lim;
+    if (states.includes("bad")) return `<span class="sdot down" title="Hardware failure"></span>`;
+    const poePct = h.poe && h.poe.budget_w ? 100 * h.poe.used_w / h.poe.budget_w : null;
+    if (states.includes("warn") || over(h.cpu, t.cpu_percent || 90) || over(h.mem, t.memory_percent || 90) || over(poePct, t.poe_budget_percent || 90))
+      return `<span class="sdot warning" title="Health warning"></span>`;
+    return `<span class="sdot up" title="Healthy"></span>`;
+  }
   function renderHealth() {
     if (S.view !== "health") return;
     const t = S.thresholds;
@@ -744,7 +782,7 @@
         const h = healthSummary(d);
         const poePct = h.poe && h.poe.budget_w ? 100 * h.poe.used_w / h.poe.budget_w : null;
         return `<tr data-dev="${esc(d.name)}"><td><b>${esc(d.name)}</b><div class="muted small">${esc(d.host)}</div></td>
-          <td><span class="sdot ${d.status}"></span></td>
+          <td>${healthDot(d, h, t)}</td>
           <td class="barcell">${bar(h.cpu, t.cpu_percent || 90)}</td>
           <td class="barcell">${bar(h.mem, t.memory_percent || 90)}</td>
           <td>${h.temp != null ? `${h.temp}°C ` : ""}${h.temp != null ? st[h.tempState] : "—"}</td>
@@ -761,13 +799,16 @@
   async function loadCompliance() {
     const rows = await api("/api/compliance").catch(() => []);
     const icon = { pass: "✅", warn: "🟠", fail: "❌", unknown: "➖" };
-    $("compTable").innerHTML = `<thead><tr><th>Switch</th><th>Score</th><th class="num">Failed</th><th class="num">Warnings</th><th>Checks</th></tr></thead><tbody>` +
+    const word = { pass: "Pass", warn: "Warning", fail: "Failed", unknown: "Not checked" };
+    const ic = (c) => `<span class="cico" title="${esc(c.title)}: ${word[c.status]}${c.detail ? " – " + esc(c.detail) : ""}">${icon[c.status]}</span>`;
+    $("compLegend").innerHTML = Object.keys(icon).map((k) => `<span>${icon[k]} ${word[k]}</span>`).join("") + `<span class="muted">Hover an icon for the check name</span>`;
+    $("compTable").innerHTML = `<thead><tr><th>Switch</th><th class="num">Score</th><th class="num">Failed</th><th class="num">Warnings</th><th>Checks</th></tr></thead><tbody>` +
       rows.map((r) => `<tr class="comp-row" data-dev="${esc(r.device)}"><td><b>${esc(r.device)}</b> <span class="muted small">${esc(r.host)}</span></td>
-        <td><span class="score ${r.score == null ? "" : r.score >= 90 ? "good" : r.score >= 70 ? "mid" : "bad"}">${r.score == null ? "—" : r.score + "%"}</span></td>
+        <td class="num"><span class="score ${r.score == null ? "" : r.score >= 90 ? "good" : r.score >= 70 ? "mid" : "bad"}">${r.score == null ? "—" : r.score + "%"}</span></td>
         <td class="num">${r.fails || ""}</td><td class="num">${r.warns || ""}</td>
-        <td>${r.checks.map((c) => icon[c.status]).join(" ")}</td></tr>
+        <td class="cicons">${r.checks.map(ic).join("")}</td></tr>
         <tr class="comp-detail" ${compOpen.has(r.device) ? "" : "hidden"}><td colspan="5"><ul class="checks">${r.checks.map((c) =>
-          `<li class="${c.status}"><span>${icon[c.status]}</span><b>${esc(c.title)}</b><span class="muted">${esc(c.detail)}</span></li>`).join("")}</ul></td></tr>`).join("") + "</tbody>";
+          `<li class="${c.status}"><span title="${word[c.status]}">${icon[c.status]}</span><b>${esc(c.title)}</b><span class="muted">${esc(c.detail)}</span></li>`).join("")}</ul></td></tr>`).join("") + "</tbody>";
   }
   $("compTable").addEventListener("click", (e) => {
     const tr = e.target.closest("tr.comp-row"); if (!tr) return;
@@ -810,6 +851,7 @@
         S.devices = new Map(d.devices.map((x) => [x.name, x]));
         S.links = d.links; S.alarms = new Map(d.alarms.map((a) => [a.id, a]));
         S.events = d.events; S.demo = d.demo; S.panels = d.panels || []; S.thresholds = d.thresholds || {};
+        S.loaded = true;
         applyRole();
         break;
       case "device": S.devices.set(d.name, d); break;

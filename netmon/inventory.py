@@ -48,9 +48,14 @@ class Inventory:
         if dev is None:
             return
         known_for_device = bool(self.db.query("SELECT 1 FROM macs WHERE device=? LIMIT 1", (device,)))
-        quiet = device not in self._baseline_done and not known_for_device
-        self._baseline_done.add(device)
-        for mac, vlan, ifindex in fdb:
+        learning = now - self.db.monitoring_since() < float(self.cfg.learning_hours) * 3600
+        # Baseline: everything seen while NetMon is still learning (first day by default), and the
+        # first scan of a switch that has no MACs yet (e.g. a switch added later), is not "new".
+        quiet = learning or (device not in self._baseline_done and not known_for_device)
+        edge = [(mac, vlan, ifindex) for mac, vlan, ifindex in fdb if self._edge_port(dev, dev.ports.get(ifindex))]
+        if edge:                                   # a scan that saw nothing does not end the baseline
+            self._baseline_done.add(device)
+        for mac, vlan, ifindex in edge:
             port = dev.ports.get(ifindex)
             if not self._edge_port(dev, port):
                 continue

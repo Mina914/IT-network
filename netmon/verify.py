@@ -90,7 +90,7 @@ class Verifier:
             if pending and (pending["admin"], pending["oper"]) == (admin, oper):
                 kind = "expected"
             else:
-                alarmed = f"{name}|{pname}" in m.active
+                alarmed = m.port_alarmed(name, pname)
                 important = p is not None and m._is_critical(dev, p, link_ports, use_all=False)
                 if alarmed and admin == "up" and _is_up(oper):
                     kind = "false_alarm"

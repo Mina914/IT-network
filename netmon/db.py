@@ -6,6 +6,11 @@ import threading
 import time
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
@@ -88,7 +93,15 @@ class Database:
         self._lock = threading.Lock()
         with self._lock:
             self._conn.executescript(SCHEMA)
+            # when monitoring started with this database (older databases: their first event)
+            first = self._conn.execute("SELECT MIN(ts) FROM events").fetchone()[0]
+            self._conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('monitoring_since', ?)",
+                               (str(first or time.time()),))
             self._conn.commit()
+
+    def monitoring_since(self) -> float:
+        rows = self._query("SELECT value FROM meta WHERE key='monitoring_since'")
+        return float(rows[0]["value"]) if rows else time.time()
 
     def _exec(self, sql, args=()):
         with self._lock:
@@ -150,6 +163,9 @@ class Database:
     def ack_alarm(self, alarm_id, by):
         self._exec("UPDATE alarms SET acked_by=?, acked_ts=? WHERE id=?", (by, time.time(), alarm_id))
         return self.get_alarm(alarm_id)
+
+    def update_alarm_message(self, alarm_id, message):
+        self._exec("UPDATE alarms SET message=? WHERE id=?", (message, alarm_id))
 
     def mark_notified(self, alarm_id):
         self._exec("UPDATE alarms SET notified=1 WHERE id=?", (alarm_id,))
