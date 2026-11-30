@@ -93,15 +93,54 @@ Test with `curl -X POST http://localhost:8080/api/test-notify`.
 |---|---|---|
 | Uplink or switch-to-switch link goes down | 🔴 alarm, banner, sound, red link | ✅ after `notify_delay_seconds` (default 15 s) |
 | Port with description `UPLINK / SERVER / AP- / FIREWALL…` goes down | 🔴 alarm | ✅ |
-| Switch stops answering SNMP (3 polls) | ⛔ alarm, switch red | ✅ |
+| Switch stops answering SNMP **and** ping (3 readings) | ⛔ Disaster "Switch DOWN", switch red | ✅ |
+| Switch answers ping but not SNMP | 🟠 Average "SNMP not answering (ping OK)" | ✅ |
+| Switch rejects the SNMPv3 user/keys | ⛔ "SNMP login rejected" (a credentials problem, not the network) | ✅ |
+| Packet loss ≥ 20 % or ping slower than 100 ms (2 checks) | 🟠 warning | only with `notify_warnings` |
+| Switch restarted (sysUpTime went back) | event log | ❌ |
 | User PC port goes down | event log only | ❌ (set `alert_on: all` to change this) |
 | Port shut down by an admin | event log only | ❌ |
 | Link flaps and recovers within the delay | event log | ❌ (no spam) |
 | Alarm clears | alarm removed | ✅ "RECOVERED" with the outage duration |
 
-How the detection works: a switch sends a syslog message the moment a port changes. NetMon
-raises the alarm and immediately re-polls that switch over SNMP to confirm. The regular 30 s
-SNMP poll catches anything syslog missed.
+### How NetMon makes sure a status is correct
+
+| Reading | How often | What it reads |
+|---|---|---|
+| Full refresh | every **5 minutes** (`polling.interval_seconds`) | every port, counters, VLAN, CDP, health, PoE |
+| Port check | every **30 s** (`polling.status_interval_seconds`) | only `ifAdminStatus` + `ifOperStatus` + uptime (a few packets) |
+| Ping | every 60 s (`ping.interval_seconds`) | ICMP loss and reply time |
+| Syslog | instant | only a *hint* that triggers an SNMP reading at once |
+
+- **Confirmed, not guessed.** A port only changes state after **2 identical SNMP readings**
+  taken 5 s apart (`confirm_polls`, `confirm_delay_seconds`). A port that drops and comes back
+  in between is logged as a flap and never alarms. While a change is being confirmed the
+  switch card shows "⏳ confirming".
+- **Syslog is checked, not trusted.** Syslog is UDP: it can be lost, delayed or forged. A
+  `%LINK-3-UPDOWN` message makes NetMon read that switch over SNMP immediately; the alarm is
+  raised once SNMP agrees, usually within 5 to 10 seconds, and is marked `[syslog+snmp]`.
+- **Nothing missing is shown as "down".** If a walk comes back short, the missing
+  `ifOperStatus`/`ifAdminStatus` rows are fetched again with a direct GET. Anything that still
+  cannot be read is "unknown" (grey) and never raises an alarm.
+- **No old data shown as green.** Every switch shows when it was last *verified*. If no
+  reading succeeds for longer than expected, the switch turns grey with "⚠ no fresh reading".
+- **Why a switch is red.** Ping + SNMP together say whether the switch is down, only its SNMP
+  is not answering (ACL, CPU, SNMP service), or our SNMPv3 credentials were rejected.
+
+To get the same results as before (every change at once), set `polling.confirm_polls: 1`.
+
+### Problems and Latest data (Zabbix-style)
+
+- **`/problems`**: every problem with a Zabbix-style severity (Disaster, High, Average,
+  Warning, Information), counts per severity, start and recovery time, duration and
+  acknowledgement. Filter by active / last 24 h / 7 / 30 days, minimum severity and switch.
+- **`/latest`**: the last value of every item (availability, ping, uptime, CPU, memory,
+  temperatures, fans, PSUs, PoE, every port's status, traffic, utilisation and errors), with
+  the time it was read. Stale values are marked ⚠. Traffic and ping have a 24 h graph.
+
+Severity: switch down = Disaster; uplink / important port down, critical temperature, fan or
+PSU = High; SNMP-only outage, packet loss, environment warnings = Average; CPU, memory,
+utilisation, errors, PoE, slow ping = Warning.
 
 ## 5. Run it as a service (Ubuntu/Debian server or VM)
 
@@ -126,6 +165,8 @@ netmon/
   config.py      loads config.yaml (refuses any secret in it)
   credentials.py runtime secrets: authPriv policy, mock (dev) + database (prod) providers
   snmp.py        read-only SNMPv3 authPriv poller: IF-MIB, Cisco VLAN/trunk MIBs, CDP
+  ping.py        ICMP availability (system ping command, no shell)
+  ops.py         Problems (severity levels) and Latest data views
   syslog.py      parses %LINK-3-UPDOWN / %LINEPROTO-5-UPDOWN for instant alarms
   monitor.py     state, topology learning, alarm rules
   notify.py      email + Teams (Adaptive Card)
@@ -138,7 +179,8 @@ docs/            Cisco config guide, screenshots
 deploy/          hardened systemd service (database password via LoadCredential)
 ```
 
-REST API: `GET /api/state`, `GET /api/devices/{name}`, `POST /api/devices/{name}/poll`,
+REST API: `GET /api/state`, `GET /api/problems?status=active|all&hours=24&min_level=warning&device=`,
+`GET /api/latest?device=`, `GET /api/devices/{name}`, `POST /api/devices/{name}/poll`,
 `GET /api/events`, `GET /api/alarms?history=true`, `POST /api/alarms/{id}/ack`,
 `DELETE /api/links/{id}` (remove a link from the map after re-cabling), `POST /api/test-notify`.
 

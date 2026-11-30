@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import compliance, reports
+from . import compliance, ops, reports
 from .auth import COOKIE, Auth, AuthError
 from .config import Config
 from .db import Database
@@ -46,48 +47,154 @@ class Login(BaseModel):
 
 
 class PollScheduler:
-    def __init__(self, monitor: Monitor, backend, interval: int):
+    """Per switch:
+      * a FULL refresh every `interval` seconds (all ports, counters, CDP, health, PoE);
+      * a LIGHT check every `status_interval` seconds (only port up/down + uptime);
+      * a CONFIRM read `confirm_delay` seconds after any unconfirmed change, so a port
+        state only changes after identical readings (see Monitor._confirmed).
+    A failed reading is retried after 10 s; `fail_threshold` failures in a row make the
+    switch "unreachable"."""
+
+    def __init__(self, monitor: Monitor, backend, interval: int, status_interval: int = 0,
+                 confirm_delay: float = 5.0):
         self.monitor = monitor
         self.backend = backend
         self.interval = interval
+        self.status_interval = status_interval if 0 < status_interval < interval else 0
+        if not hasattr(backend, "poll_status"):
+            self.status_interval = 0
+        self.confirm_delay = confirm_delay
+        self.pinger = None                  # set_pinger()
+        self.ping_interval = 60
         self.wake: dict[str, asyncio.Event] = {}
+        self.wake_status: dict[str, asyncio.Event] = {}
+        self.locks: dict[str, asyncio.Lock] = {}
         self.tasks: list[asyncio.Task] = []
+        self._confirm_timers: dict[str, asyncio.TimerHandle] = {}
+
+    def set_pinger(self, pinger, interval: int):
+        self.pinger, self.ping_interval = pinger, interval
 
     def poll_now(self, name: str):
         if name in self.wake:
             self.wake[name].set()
+
+    def confirm_soon(self, name: str):
+        """Read this switch again after confirm_delay (one timer per switch)."""
+        if name in self._confirm_timers or name not in self.wake:
+            return
+        loop = asyncio.get_running_loop()
+
+        def fire():
+            self._confirm_timers.pop(name, None)
+            (self.wake_status if self.status_interval else self.wake)[name].set()
+        self._confirm_timers[name] = loop.call_later(self.confirm_delay, fire)
+
+    def _timeout(self, dev, full: bool) -> float:
+        # enough for every SNMP retry of a big switch, but a hung poll never blocks for long
+        per_req = dev.snmp.timeout * (dev.snmp.retries + 1)
+        return min(240.0, max(20.0, per_req * 40)) if full else max(10.0, per_req * 10)
+
+    async def _read(self, dev, full: bool) -> bool:
+        from .snmp import error_kind
+        async with self.locks[dev.name]:        # never two readings of one switch at once
+            try:
+                if full:
+                    snap = await asyncio.wait_for(self.backend.poll(dev), timeout=self._timeout(dev, True))
+                    self.monitor.apply_snapshot(dev.name, snap)
+                else:
+                    res = await asyncio.wait_for(self.backend.poll_status(dev), timeout=self._timeout(dev, False))
+                    self.monitor.apply_status(dev.name, res)
+                return True
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                msg = str(e) or e.__class__.__name__
+                kind = "timeout" if isinstance(e, (asyncio.TimeoutError, TimeoutError)) else error_kind(msg)
+                log.warning("%s poll %s (%s) failed [%s]: %s", "full" if full else "status",
+                            dev.name, dev.host, kind, msg)
+                self.monitor.apply_poll_failure(dev.name, msg, kind)
+                return False
+
+    async def _wait(self, ev: asyncio.Event, seconds: float, debounce: float = 0) -> bool:
+        try:
+            await asyncio.wait_for(ev.wait(), timeout=seconds)
+            if debounce:
+                await asyncio.sleep(debounce)
+            return True
+        except asyncio.TimeoutError:
+            return False
 
     async def _loop(self, dev, offset: float):
         await asyncio.sleep(offset)          # spread polls out
         ev = self.wake[dev.name]
         while True:
             ev.clear()
+            ok = await self._read(dev, full=True)
+            # 1 s debounce: a burst of syslog messages becomes one reading
+            await self._wait(ev, self.interval if ok else min(self.interval, 10), debounce=1)
+
+    async def _status_loop(self, dev, offset: float):
+        ev = self.wake_status[dev.name]
+        await self._wait(ev, offset + self.status_interval)     # a confirm request may come first
+        while True:
+            ev.clear()
             ok = True
-            try:
-                snap = await asyncio.wait_for(self.backend.poll(dev), timeout=max(20, self.interval))
-                self.monitor.apply_snapshot(dev.name, snap)
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:
-                ok = False
-                msg = str(e) or e.__class__.__name__
-                log.warning("poll %s (%s) failed: %s", dev.name, dev.host, msg)
-                self.monitor.apply_poll_failure(dev.name, msg)
-            wait = self.interval if ok else min(self.interval, 10)
-            try:
-                await asyncio.wait_for(ev.wait(), timeout=wait)
-                await asyncio.sleep(1)       # small debounce after a syslog burst
-            except asyncio.TimeoutError:
-                pass
+            st = self.monitor.devices[dev.name]
+            if st.last_poll is not None and st.reachable is not False:
+                ok = await self._read(dev, full=False)
+            await self._wait(ev, self.status_interval if ok else min(self.status_interval, 10))
 
     def start(self, devices):
         n = max(len(devices), 1)
         for i, dev in enumerate(devices):
             self.wake[dev.name] = asyncio.Event()
-            self.tasks.append(asyncio.create_task(self._loop(dev, i * min(self.interval, 10) / n)))
+            self.wake_status[dev.name] = asyncio.Event()
+            self.locks[dev.name] = asyncio.Lock()
+            offset = i * min(self.interval, 10) / n
+            self.tasks.append(asyncio.create_task(self._loop(dev, offset)))
+            if self.status_interval:
+                self.tasks.append(asyncio.create_task(self._status_loop(dev, offset)))
+            if self.pinger is not None:
+                self.tasks.append(asyncio.create_task(self._ping_loop(dev, offset)))
+        self.tasks.append(asyncio.create_task(self._stale_watch()))
         self.monitor.poll_request = self.poll_now
+        self.monitor.confirm_request = self.confirm_soon
+
+    async def _ping_loop(self, dev, offset: float):
+        from .ping import PingError
+        await asyncio.sleep(offset)
+        while True:
+            try:
+                res = await self.pinger.ping(dev)
+                self.monitor.apply_ping(dev.name, res)
+            except asyncio.CancelledError:
+                raise
+            except PingError as e:
+                log.warning("ping %s: %s", dev.name, e)
+                if not getattr(self.pinger, "available", True):
+                    return                      # no ping command on this server: stop trying
+            except Exception as e:
+                log.warning("ping %s failed: %s", dev.name, e)
+            await asyncio.sleep(self.ping_interval)
+
+    async def _stale_watch(self):
+        """Re-publish a switch the moment its data goes stale (or fresh again)."""
+        seen: dict[str, bool] = {}
+        while True:
+            await asyncio.sleep(15)
+            for name, dev in self.monitor.devices.items():
+                stale = self.monitor.is_stale(dev)
+                if seen.get(name, False) != stale:
+                    seen[name] = stale
+                    if stale:
+                        log.warning("%s: no successful reading for %ds, shown as stale", name,
+                                    int(self.monitor.stale_after()))
+                    self.monitor._publish_device(dev)
 
     def stop(self):
+        for h in self._confirm_timers.values():
+            h.cancel()
         for t in self.tasks:
             t.cancel()
 
@@ -147,7 +254,17 @@ def create_app(cfg: Config) -> FastAPI:
             except OSError:
                 d.resolved_ip = d.host
 
-        scheduler = PollScheduler(monitor, backend, cfg.poll_interval)
+        scheduler = PollScheduler(monitor, backend, cfg.poll_interval, cfg.status_interval, cfg.confirm_delay)
+        if cfg.ping.enabled:
+            if sim is not None:
+                scheduler.set_pinger(sim, 15)
+            else:
+                from .ping import Pinger
+                pinger = Pinger(cfg.ping.count, cfg.ping.timeout_seconds)
+                if pinger.available:
+                    scheduler.set_pinger(pinger, cfg.ping.interval_seconds)
+                else:
+                    log.warning("ping.enabled but the 'ping' command is not installed: ICMP checks are off")
         scheduler.start(devices)
         app.state.scheduler = scheduler
         if cfg.inventory.enabled:
@@ -230,6 +347,14 @@ def create_app(cfg: Config) -> FastAPI:
     @app.get("/m")
     async def mobile_page():
         return FileResponse(STATIC / "mobile.html")
+
+    @app.get("/problems")
+    async def problems_page():
+        return FileResponse(STATIC / "problems.html")
+
+    @app.get("/latest")
+    async def latest_page():
+        return FileResponse(STATIC / "latest.html")
 
     @app.get("/report")
     async def report_page():
@@ -318,6 +443,21 @@ def create_app(cfg: Config) -> FastAPI:
         if not alarm:
             raise HTTPException(404, "unknown alarm")
         return alarm
+
+    @app.get("/api/problems")
+    async def problems_api(status: str = "active", hours: float = 24, device: str | None = None,
+                           min_level: str = "information"):
+        if status not in ("active", "all"):
+            raise HTTPException(400, "status must be active or all")
+        try:
+            return ops.problems(db, status, min(max(hours, 1), 24 * 90), device, min_level)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/latest")
+    async def latest_api(device: str | None = None):
+        return {"polling": {"interval": cfg.poll_interval, "status_interval": cfg.status_interval,
+                            "confirm_polls": cfg.confirm_polls}, "now": time.time(), "items": ops.latest(monitor, device)}
 
     @app.get("/api/links")
     async def links():

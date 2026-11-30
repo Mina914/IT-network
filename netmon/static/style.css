@@ -222,6 +222,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .fp::before { content: ""; position: absolute; top: 3px; left: 4px; width: 6px; height: 4px; border-radius: 1px; background: var(--led-off); }
 .fp.up::before { background: var(--up); box-shadow: 0 0 6px var(--up); }
 .fp.admin::before { background: var(--led-admin); }
+.fp.unk::before { background: var(--unk); opacity: .6; }
 .fp.alarm { border-color: var(--down); }
 .fp.alarm::before { background: var(--down); box-shadow: 0 0 6px var(--down); animation: blink 1s steps(2, start) infinite; }
 .fp.sfp { width: 34px; border-radius: 3px; }

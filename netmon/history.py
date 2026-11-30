@@ -39,6 +39,10 @@ class History:
             a[3] = max(a[3], in_bps)
             a[4] = max(a[4], out_bps)
 
+    def add_ping(self, device: str, loss: float, rtt: float | None, ts: float | None = None):
+        """ICMP history, stored as the pseudo-port "#ping": in = reply time (ms), out = loss (%)."""
+        self.add(device, "#ping", rtt if rtt is not None else 0.0, loss, ts)
+
     def flush(self):
         if not self.acc or self.bucket is None:
             return

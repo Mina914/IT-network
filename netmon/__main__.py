@@ -131,7 +131,8 @@ def main():
     if args.demo:
         # simulated switches only: no credentials, no network devices, no alerts sent.
         # Only reachable from this computer, so no login is needed.
-        cfg = Config(demo=True, db_path="netmon-demo.db", poll_interval=15, web_host="127.0.0.1",
+        cfg = Config(demo=True, db_path="netmon-demo.db", poll_interval=60, status_interval=10,
+                     confirm_delay=3, web_host="127.0.0.1",
                      auth=AuthCfg(enabled=False))
     else:
         try:

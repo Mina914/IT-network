@@ -74,8 +74,11 @@ class DeviceState:
     cfg: Device
     reachable: bool | None = None
     fail_count: int = 0
-    last_poll: float | None = None
+    last_poll: float | None = None             # last successful FULL refresh
+    last_status: float | None = None           # last successful reading of any kind (full or light)
     last_error: str = ""
+    error_kind: str = ""                       # timeout | auth | snmp (ping OK) | error
+    ping: dict | None = None                   # {"loss", "rtt", "ts", "received", "sent"}
     sysname: str = ""
     sysdescr: str = ""
     uptime: int = 0                  # seconds
@@ -96,6 +99,18 @@ def _is_up(oper: str) -> bool:
     return oper == "up"
 
 
+# ifOperStatus values that really mean "the link is down". "unknown", "testing" and
+# "dormant" are NOT treated as down, so a value we could not read never raises an alarm.
+DOWN_STATES = {"down", "lowerLayerDown", "notPresent"}
+
+
+def _is_down(oper: str) -> bool:
+    return oper in DOWN_STATES
+
+
+SYSUPTIME_WRAP = 2 ** 32 // 100      # sysUpTime (TimeTicks) wraps after ~497 days
+
+
 class Monitor:
     def __init__(self, cfg: Config, db: Database, notifier):
         self.cfg = cfg
@@ -107,6 +122,9 @@ class Monitor:
         self._critical_re = re.compile(cfg.alerts.critical_description_regex) \
             if cfg.alerts.critical_description_regex else None
         self.poll_request = lambda name: None      # set by the scheduler
+        self.confirm_request = lambda name: None   # re-read a switch after confirm_delay (scheduler)
+        # port changes seen but not yet confirmed: "dev|ifindex" -> {admin, oper, count, since, source}
+        self._pending: dict[str, dict] = {}
         self._tasks: set[asyncio.Task] = set()
         self.history = None                        # history.History
         self.panels = None                         # patchpanels.PatchPanels
@@ -175,7 +193,7 @@ class Monitor:
                 if d is not None and d.reachable is False:
                     states.append("down")
                 elif p is not None:
-                    states.append("up" if _is_up(p.oper) else "down")
+                    states.append("up" if _is_up(p.oper) else "down" if _is_down(p.oper) else "unknown")
                     speed = max(speed, p.speed)
                 else:
                     states.append("unknown")
@@ -229,7 +247,7 @@ class Monitor:
             return
         if p.admin != "up":
             return
-        if not _is_up(p.oper) and _is_up(old_oper):
+        if _is_down(p.oper) and not _is_down(old_oper):
             if self._is_critical(dev, p):
                 self._event("critical", name, p.name, f"LINK DOWN {self._port_label(p)} [{source}]")
                 self._raise(key, name, p.name, "critical", f"Link down: {name} {self._port_label(p)}")
@@ -305,17 +323,72 @@ class Monitor:
             self._event("info", alarm["device"], alarm["port"], f"Alarm acknowledged by {by}")
         return alarm
 
+    # ------------------------------------------------------------------ confirmation
+    def _confirmed(self, dev: DeviceState, old: Port, admin: str, oper: str, source: str) -> bool:
+        """Decide whether a reading that differs from the confirmed state of a port is real.
+
+        A change only counts after `confirm_polls` identical SNMP readings, taken
+        `confirm_delay` seconds apart. A port that changes and comes straight back is
+        logged as a flap and never raises an alarm. Values we could not read ("unknown")
+        never change the confirmed state."""
+        key = f"{dev.cfg.name}|{old.ifindex}"
+        if "unknown" in (admin, oper):
+            return False
+        if (admin, oper) == (old.admin, old.oper):
+            pend = self._pending.pop(key, None)
+            if pend and pend["count"] < self.cfg.confirm_polls:
+                what = "shut down" if pend["admin"] != "up" else pend["oper"]
+                self._event("info", dev.cfg.name, old.name,
+                            f"{self._port_label(old)} briefly reported {what} [{pend['source']}] "
+                            f"but SNMP did not confirm it: not counted (flap)")
+            return False
+        if self.cfg.confirm_polls <= 1:
+            self._pending.pop(key, None)
+            return True
+        pend = self._pending.get(key)
+        if pend and (pend["admin"], pend["oper"]) == (admin, oper):
+            pend["count"] += 1
+        else:
+            pend = self._pending[key] = {"admin": admin, "oper": oper, "count": 1,
+                                         "since": time.time(), "source": source}
+        if pend["count"] >= self.cfg.confirm_polls:
+            self._pending.pop(key, None)
+            return True
+        self.confirm_request(dev.cfg.name)
+        return False
+
+    def _pending_source(self, dev: DeviceState, ifindex: int, default: str) -> str:
+        pend = self._pending.get(f"{dev.cfg.name}|{ifindex}")
+        return pend["source"] if pend and pend["source"] != default else default
+
+    def _mark_reachable(self, dev: DeviceState, now: float):
+        was_down = dev.reachable is False
+        dev.reachable = True
+        dev.fail_count = 0
+        dev.last_error = ""
+        dev.error_kind = ""
+        dev.last_status = now
+        if was_down:
+            self._event("recovery", dev.cfg.name, None, "Device is reachable again")
+            self._clear(f"{dev.cfg.name}|*", f"{dev.cfg.name} is reachable again")
+
+    def _check_reboot(self, dev: DeviceState, uptime: int | None):
+        """sysUpTime going backwards means the switch restarted (unless the counter wrapped)."""
+        if uptime is None or not dev.uptime:
+            return
+        if uptime + 60 < dev.uptime and dev.uptime < SYSUPTIME_WRAP - 3600:
+            self._event("warning", dev.cfg.name, None,
+                        f"Switch restarted: {dev.cfg.name} uptime went from {_fmt_duration(dev.uptime)} "
+                        f"to {_fmt_duration(uptime)}")
+
     # ------------------------------------------------------------------ inputs
     def apply_snapshot(self, name: str, snap: dict):
         dev = self.devices[name]
         now = time.time()
         first = dev.last_poll is None
         dt = (now - dev.last_poll) if dev.last_poll else 0
-        was_down = dev.reachable is False
 
-        dev.reachable = True
-        dev.fail_count = 0
-        dev.last_error = ""
+        self._check_reboot(dev, snap.get("uptime"))
         dev.sysname = snap.get("sysname", dev.sysname)
         dev.sysdescr = snap.get("sysdescr", dev.sysdescr)
         dev.uptime = snap.get("uptime", dev.uptime)
@@ -342,9 +415,13 @@ class Monitor:
                 # a link that just went down has no CDP neighbour any more; keep the old one
                 if p.neighbor is None and old.neighbor and not _is_up(p.oper):
                     p.neighbor = old.neighbor
-                if old.oper != p.oper or old.admin != p.admin:
-                    p.last_change = now
-                    changes.append((p, old.oper, old.admin))
+                if (old.oper, old.admin) != (p.oper, p.admin) or f"{name}|{p.ifindex}" in self._pending:
+                    source = self._pending_source(dev, p.ifindex, "snmp")
+                    if self._confirmed(dev, old, p.admin, p.oper, "snmp"):
+                        p.last_change = now
+                        changes.append((p, old.oper, old.admin, source))
+                    else:
+                        p.oper, p.admin = old.oper, old.admin      # keep the confirmed state
                 if old.vlan is not None and p.vlan is not None and old.vlan != p.vlan and not p.trunk:
                     self._event("warning", name, p.name, f"VLAN changed {old.vlan} → {p.vlan} on {self._port_label(p)}")
             if p.speed and _is_up(p.oper):
@@ -357,17 +434,18 @@ class Monitor:
             new_ports[p.ifindex] = p
         dev.ports = new_ports
         dev.last_poll = now
+        # forget pending changes of ports that disappeared
+        for k in [k for k in self._pending if k.startswith(name + "|") and int(k.split("|")[1]) not in new_ports]:
+            del self._pending[k]
 
         self._learn_links(dev)
         self._check_health(dev)
         self._check_ports(dev, old_ports)
 
-        if was_down:
-            self._event("recovery", name, None, "Device is reachable again")
-            self._clear(f"{name}|*", f"{name} is reachable again")
+        self._mark_reachable(dev, now)
 
-        for p, old_oper, old_admin in changes:
-            self._port_changed(dev, p, old_oper, old_admin, source="snmp")
+        for p, old_oper, old_admin, source in changes:
+            self._port_changed(dev, p, old_oper, old_admin, source=source)
 
         if first:
             # On start-up, alarm on important links that are already down. Ports that are
@@ -375,7 +453,7 @@ class Monitor:
             # a PC switched off overnight is not a failure; only a port going down is.
             link_ports = self._link_ports()
             for p in dev.ports.values():
-                if p.admin == "up" and not _is_up(p.oper) and self._is_critical(dev, p, link_ports, use_all=False):
+                if p.admin == "up" and _is_down(p.oper) and self._is_critical(dev, p, link_ports, use_all=False):
                     self._raise(f"{name}|{p.name}", name, p.name, "critical",
                                 f"Link down: {name} {self._port_label(p)}")
                     self._event("critical", name, p.name, f"LINK DOWN {self._port_label(p)} (found at start-up)")
@@ -383,7 +461,7 @@ class Monitor:
             for key, alarm in list(self.active.items()):
                 if alarm["device"] == name and alarm["port"] and key == f"{name}|{alarm['port']}":
                     p = dev.port_by_name(alarm["port"])
-                    if (p is None or _is_up(p.oper) or p.admin != "up"
+                    if (p is None or not _is_down(p.oper) or p.admin != "up"
                             or not self._is_critical(dev, p, link_ports, use_all=False)):
                         self._clear(key, "resolved while monitor was offline, or no longer an important port")
         self._publish_device(dev)
@@ -472,15 +550,100 @@ class Monitor:
                     self._event("recovery", name, p.name, f"No new errors on {name} {p.name}")
                     self._clear(key, "errors stopped")
 
-    def apply_poll_failure(self, name: str, error: str):
+    def _ping_ok(self, dev: DeviceState) -> bool:
+        """The switch answered ping recently (so it is alive even if SNMP is not)."""
+        pg = dev.ping
+        return bool(pg and pg["loss"] < 100 and time.time() - pg["ts"] < 3 * self.cfg.ping.interval_seconds + 30)
+
+    def apply_poll_failure(self, name: str, error: str, kind: str = "error"):
+        """kind: timeout (no answer), auth (SNMPv3 user/keys rejected) or error."""
         dev = self.devices[name]
         dev.fail_count += 1
         dev.last_error = error
+        if kind == "timeout" and self._ping_ok(dev):
+            kind = "snmp"                      # alive on the network, only SNMP is not answering
+        dev.error_kind = kind
         if dev.fail_count >= self.cfg.fail_threshold and dev.reachable is not False:
             dev.reachable = False
-            self._event("critical", name, None, f"Device unreachable: {error}")
-            self._raise(f"{name}|*", name, None, "critical",
-                        f"Switch unreachable: {name} ({dev.cfg.host})")
+            self._raise_unreachable(dev, error)
+            self._publish_device(dev)
+        else:
+            self._publish({"type": "device", "data": self.device_dict(dev)})
+
+    def _raise_unreachable(self, dev: DeviceState, error: str):
+        name, kind = dev.cfg.name, dev.error_kind
+        host = f"{name} ({dev.cfg.host})"
+        why, severity, msg = {
+            "timeout": (f"no SNMP answer after {dev.fail_count} attempts"
+                        + (" and no ping reply" if dev.ping else ""), "critical",
+                        f"Switch DOWN: {host}" if dev.ping else f"Switch unreachable: {host}"),
+            "snmp": (f"no SNMP answer after {dev.fail_count} attempts, but ping is OK "
+                     f"(check SNMP service, ACL or CPU)", "warning",
+                     f"SNMP not answering on {host} (ping OK)"),
+            "auth": ("the switch rejected the SNMPv3 credentials (check user/keys, not the network)",
+                     "critical", f"SNMP login rejected by {host}"),
+        }.get(kind, (error, "critical", f"Switch unreachable: {host}"))
+        self._event(severity, name, None, f"Device unreachable: {why} ({error})")
+        self._raise(f"{name}|*", name, None, severity, msg)
+
+    def apply_ping(self, name: str, res: dict):
+        """Result of an ICMP check: {"loss": %, "rtt": ms|None, "sent", "received"}."""
+        dev = self.devices[name]
+        now = time.time()
+        was_ok = self._ping_ok(dev) if dev.ping else None
+        dev.ping = {**res, "ts": now}
+        if self.history is not None and hasattr(self.history, "add_ping"):
+            self.history.add_ping(name, res["loss"], res.get("rtt"), now)
+        t = self.cfg.ping
+        loss, rtt = res["loss"], res.get("rtt")
+        self._threshold(f"{name}|#loss", name, None, t.loss_warning_percent <= loss < 100,
+                        loss < t.loss_warning_percent, f"Packet loss to {name}: {loss:.0f}%")
+        self._threshold(f"{name}|#rtt", name, None, rtt is not None and rtt >= t.rtt_warning_ms,
+                        rtt is not None and rtt < t.rtt_warning_ms * 0.8,
+                        f"Slow ping to {name}: {rtt or 0:.0f} ms")
+        if loss >= 100 and was_ok:
+            # ping just stopped: check SNMP right away instead of waiting for the next poll
+            self.poll_request(name)
+        if dev.reachable is False and dev.error_kind in ("timeout", "snmp"):
+            # keep the reason of an open "unreachable" alarm in line with the newest ping
+            kind = "snmp" if loss < 100 else "timeout"
+            if kind != dev.error_kind:
+                dev.error_kind = kind
+                self._clear(f"{name}|*", "reason changed")
+                self._raise_unreachable(dev, dev.last_error)
+        self._publish({"type": "device", "data": self.device_dict(dev)})
+
+    def apply_status(self, name: str, res: dict):
+        """Result of the light check (snmp.poll_status): {"uptime", "status": {ifindex: (admin, oper)}}.
+        Updates only the up/down state of ports already known from a full refresh."""
+        dev = self.devices[name]
+        if dev.last_poll is None:          # no full refresh yet: nothing to compare with
+            self.poll_request(name)
+            return
+        now = time.time()
+        self._check_reboot(dev, res.get("uptime"))
+        dev.uptime = res.get("uptime", dev.uptime)
+        was_down = dev.reachable is False
+        self._mark_reachable(dev, now)
+        changed = was_down
+        for ifindex, (admin, oper) in res["status"].items():
+            p = dev.ports.get(ifindex)
+            if p is None:                  # a new interface (module inserted): full refresh
+                self.poll_request(name)
+                continue
+            key = f"{name}|{ifindex}"
+            if (p.admin, p.oper) == (admin, oper) and key not in self._pending:
+                continue
+            source = self._pending_source(dev, ifindex, "snmp")
+            if self._confirmed(dev, p, admin, oper, "snmp"):     # also logs and clears a flap
+                old_oper, old_admin = p.oper, p.admin
+                p.admin, p.oper, p.last_change = admin, oper, now
+                if not _is_up(p.oper):
+                    p.in_bps = p.out_bps = 0.0
+                    p.util = None
+                self._port_changed(dev, p, old_oper, old_admin, source)
+                changed = True
+        if changed:
             self._publish_device(dev)
         else:
             self._publish({"type": "device", "data": self.device_dict(dev)})
@@ -496,12 +659,18 @@ class Monitor:
             self.poll_request(name)
             return
         old_oper, old_admin = p.oper, p.admin
-        if state == "admin_down":
-            p.admin, p.oper = "down", "down"
-        elif state == "down":
-            p.admin, p.oper = "up", "down"
-        else:
-            p.admin, p.oper = "up", "up"
+        admin, oper = {"admin_down": ("down", "down"), "down": ("up", "down")}.get(state, ("up", "up"))
+        if self.cfg.confirm_polls > 1:
+            # syslog is only a hint (it is UDP and can be lost, delayed or spoofed): note it
+            # and read the port over SNMP right away; the change counts once SNMP confirms it.
+            if (admin, oper) != (old_admin, old_oper):
+                key = f"{name}|{p.ifindex}"
+                self._pending[key] = {"admin": admin, "oper": oper, "count": 0,
+                                      "since": time.time(), "source": f"{source}+snmp"}
+                log.info("%s %s: %s says %s, confirming over SNMP", name, p.name, source, state)
+            self.poll_request(name)
+            return
+        p.admin, p.oper = admin, oper
         if (old_oper, old_admin) != (p.oper, p.admin):
             p.last_change = time.time()
             if not _is_up(p.oper):
@@ -517,11 +686,20 @@ class Monitor:
         return None
 
     # ------------------------------------------------------------------ views
+    def stale_after(self) -> float:
+        """Seconds without any successful reading before the shown state is called stale."""
+        light = self.cfg.status_interval if 0 < self.cfg.status_interval < self.cfg.poll_interval else 0
+        return (light * 3 if light else self.cfg.poll_interval * 2) + 60
+
+    def is_stale(self, dev: DeviceState, now: float | None = None) -> bool:
+        last = dev.last_status or dev.last_poll
+        return bool(dev.reachable and last and (now or time.time()) - last > self.stale_after())
+
     def device_status(self, dev: DeviceState) -> str:
         if dev.reachable is False:
-            return "down"
-        if dev.reachable is None:
-            return "unknown"
+            return "warning" if dev.error_kind == "snmp" else "down"     # snmp: alive, only SNMP is off
+        if dev.reachable is None or self.is_stale(dev):
+            return "unknown"            # never show an old reading as if it were current
         if any(a["device"] == dev.cfg.name for a in self.active.values()):
             return "warning"
         return "up"
@@ -536,7 +714,12 @@ class Monitor:
             "status": self.device_status(dev),
             "reachable": dev.reachable,
             "last_poll": dev.last_poll,
+            "last_verified": dev.last_status or dev.last_poll,
+            "stale": self.is_stale(dev),
+            "pending": sum(1 for k in self._pending if k.startswith(dev.cfg.name + "|")),
             "last_error": dev.last_error,
+            "error_kind": dev.error_kind,
+            "ping": dev.ping,
             "sysname": dev.sysname,
             "sysdescr": dev.sysdescr,
             "uptime": dev.uptime,
@@ -556,6 +739,9 @@ class Monitor:
             "events": self.db.recent_events(150),
             "panels": self.panels.to_list() if self.panels else [],
             "thresholds": vars(self.cfg.thresholds),
+            "polling": {"interval": self.cfg.poll_interval, "status_interval": self.cfg.status_interval,
+                        "confirm_polls": self.cfg.confirm_polls,
+                        "ping": self.cfg.ping.enabled and self.cfg.ping.interval_seconds},
             "demo": self.cfg.demo,
         }
 

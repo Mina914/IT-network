@@ -137,6 +137,21 @@ class Simulator:
             "info": x["info"],
         }
 
+    async def poll_status(self, dev: Device) -> dict:
+        """Light check: only the up/down state of every port (like snmp.poll_status)."""
+        await asyncio.sleep(random.uniform(0.02, 0.1))
+        if time.time() < self.unreachable_until.get(dev.name, 0):
+            raise TimeoutError("No SNMP response received before timeout")
+        return {"uptime": int(time.time() - self.extra[dev.name]["boot"]),
+                "status": {sp.p.ifindex: (sp.p.admin, sp.p.oper) for sp in self.sw[dev.name].values()}}
+
+    async def ping(self, dev: Device) -> dict:
+        await asyncio.sleep(random.uniform(0.01, 0.05))
+        if time.time() < self.unreachable_until.get(dev.name, 0):
+            return {"sent": 3, "received": 0, "loss": 100.0, "rtt": None}
+        return {"sent": 3, "received": 3, "loss": 0.0,
+                "rtt": round(random.uniform(0.4, 1.6) if dev.role == "core" else random.uniform(0.8, 3.5), 2)}
+
     async def poll_fdb(self, dev: Device) -> dict:
         await asyncio.sleep(random.uniform(0.05, 0.2))
         if time.time() < self.unreachable_until.get(dev.name, 0):

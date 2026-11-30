@@ -119,6 +119,17 @@ class HistoryCfg:
 
 
 @dataclass
+class PingCfg:
+    """ICMP availability, like Zabbix icmpping / icmppingloss / icmppingsec."""
+    enabled: bool = True
+    interval_seconds: int = 60
+    count: int = 3                           # echo requests per check
+    timeout_seconds: float = 1.0
+    loss_warning_percent: float = 20         # warning when loss stays at/above this for 2 checks
+    rtt_warning_ms: float = 100              # warning when the average reply time stays above this
+
+
+@dataclass
 class BrandingCfg:
     name: str = "NetMon"
     subtitle: str = "Building network monitor"
@@ -141,7 +152,10 @@ class Config:
     web_host: str = "0.0.0.0"
     web_port: int = 8080
     demo: bool = False
-    poll_interval: int = 30
+    poll_interval: int = 300             # full SNMP refresh of every switch (seconds)
+    status_interval: int = 30            # light check of port up/down only (0 = off)
+    confirm_polls: int = 2               # identical SNMP readings needed before a port change counts
+    confirm_delay: float = 5.0           # seconds between those confirming readings
     fail_threshold: int = 3
     syslog_enabled: bool = True
     syslog_port: int = 5514
@@ -152,6 +166,7 @@ class Config:
     thresholds: Thresholds = field(default_factory=Thresholds)
     inventory: InventoryCfg = field(default_factory=InventoryCfg)
     history: HistoryCfg = field(default_factory=HistoryCfg)
+    ping: PingCfg = field(default_factory=PingCfg)
     patch_panels_csv: str = ""
     branding: BrandingCfg = field(default_factory=BrandingCfg)
     alerts: AlertsCfg = field(default_factory=AlertsCfg)
@@ -201,6 +216,10 @@ def load_config(path: str | Path) -> Config:
     cfg.thresholds = _dc(Thresholds, raw.get("thresholds"), "thresholds")
     cfg.inventory = _dc(InventoryCfg, raw.get("inventory"), "inventory")
     cfg.history = _dc(HistoryCfg, raw.get("history"), "history")
+    cfg.ping = _dc(PingCfg, raw.get("ping"), "ping")
+    if not 1 <= int(cfg.ping.count) <= 10 or int(cfg.ping.interval_seconds) < 10 \
+            or not 0.2 <= float(cfg.ping.timeout_seconds) <= 5:
+        raise ValueError("ping: count 1-10, interval_seconds >= 10, timeout_seconds 0.2-5")
     cfg.patch_panels_csv = raw.get("patch_panels_csv", "") or ""
     cfg.branding = _dc(BrandingCfg, raw.get("branding"), "branding")
     b = cfg.branding
@@ -222,6 +241,24 @@ def load_config(path: str | Path) -> Config:
     polling = raw.get("polling", {})
     cfg.poll_interval = int(polling.get("interval_seconds", cfg.poll_interval))
     cfg.fail_threshold = int(polling.get("fail_threshold", cfg.fail_threshold))
+    cfg.status_interval = int(polling.get("status_interval_seconds", cfg.status_interval))
+    cfg.confirm_polls = int(polling.get("confirm_polls", cfg.confirm_polls))
+    cfg.confirm_delay = float(polling.get("confirm_delay_seconds", cfg.confirm_delay))
+    unknown = set(polling) - {"interval_seconds", "fail_threshold", "status_interval_seconds",
+                              "confirm_polls", "confirm_delay_seconds"}
+    if unknown:
+        raise ValueError(f"unknown setting polling.{sorted(unknown)[0]}")
+    if cfg.poll_interval < 10:
+        raise ValueError("polling.interval_seconds must be at least 10")
+    if cfg.status_interval and cfg.status_interval < 5:
+        raise ValueError("polling.status_interval_seconds must be 0 (off) or at least 5")
+    # (a light check that is not more frequent than the full refresh is simply not used)
+    if not 1 <= cfg.confirm_polls <= 5:
+        raise ValueError("polling.confirm_polls must be between 1 and 5")
+    if not 1 <= cfg.confirm_delay <= 60:
+        raise ValueError("polling.confirm_delay_seconds must be between 1 and 60")
+    if cfg.fail_threshold < 1:
+        raise ValueError("polling.fail_threshold must be at least 1")
 
     syslog = raw.get("syslog", {})
     cfg.syslog_enabled = bool(syslog.get("enabled", True))
