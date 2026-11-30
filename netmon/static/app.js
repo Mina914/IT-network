@@ -71,7 +71,8 @@
   const portClass = (dev, p, akeys) => {
     if (p.admin !== "up") return "admin";
     if (akeys.has(`${dev.name}|${p.name}`)) return "alarm";
-    return p.oper === "up" ? "up" : "down";
+    if (p.oper === "up") return "up";
+    return ["down", "lowerLayerDown", "notPresent"].includes(p.oper) ? "down" : "unk";   // unknown: not read
   };
   const physical = (p) => !/^(Po|Vl|Lo|Tu|Nu)/i.test(p.name);
   const envState = { 1: "ok", 2: "warn", 3: "bad", 4: "bad", 5: "na", 6: "bad" };
@@ -411,7 +412,8 @@
             <div class="sw ${d.status}" data-dev="${esc(d.name)}" tabindex="0">
               <div class="sw-head"><span class="sw-name">${esc(d.name)}</span><span class="sw-ip">${esc(d.host)}</span></div>
               <div class="sw-meta">
-                <span>${d.status === "down" ? "⛔ UNREACHABLE" : d.status === "unknown" ? "⏳ waiting for first poll" : `${d.ports_up}/${d.ports_total} ports up`}</span>
+                <span>${d.status === "down" ? (d.error_kind === "auth" ? "⛔ SNMP LOGIN REJECTED" : "⛔ UNREACHABLE") : d.stale ? `⚠ no fresh reading for ${fmtDur(Date.now() / 1000 - d.last_verified)}` : d.status === "unknown" ? "⏳ waiting for first poll" : `${d.ports_up}/${d.ports_total} ports up`}</span>
+                ${d.pending ? `<span title="Change seen, waiting for SNMP to confirm it">⏳ confirming ${d.pending}</span>` : ""}
                 ${al ? `<span style="color:var(--down)">${al} alarm${al > 1 ? "s" : ""}</span>` : ""}
                 ${d.uptime ? `<span>up ${fmtDur(d.uptime)}</span>` : ""}
                 ${model(d) ? `<span>${esc(model(d))}</span>` : ""}
@@ -485,7 +487,9 @@
       h.psus ? chip("Power", stTxt[h.psuState], h.psuState !== "ok" ? "err" : "") : "",
       h.poe ? chip("PoE", `${Math.round(h.poe.used_w)} / ${Math.round(h.poe.budget_w)} W`, 100 * h.poe.used_w / h.poe.budget_w >= (S.thresholds.poe_budget_percent || 90) ? "err" : "") : "",
       d.info && d.info.location ? chip("Location", d.info.location) : "",
-      chip("Last poll", ago(d.last_poll)),
+      chip("Verified", ago(d.last_verified), d.stale ? "err" : ""),
+      chip("Full refresh", ago(d.last_poll)),
+      d.pending ? chip("Confirming", `${d.pending} port change${d.pending > 1 ? "s" : ""}`) : "",
       d.last_error ? chip("Error", d.last_error, "err") : "",
     ].join("");
 

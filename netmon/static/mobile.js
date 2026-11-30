@@ -27,7 +27,7 @@
     const order = { down: 0, warning: 1, unknown: 2, up: 3 };
     $("switches").innerHTML = devs.sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)).map((d) => `
       <div class="sw ${d.status}"><span class="d"></span><span class="n">${esc(d.name)}</span>
-        <span class="x">${d.status === "down" ? "UNREACHABLE" : `${d.ports_up}/${d.ports_total} ports${d.health && d.health.cpu != null ? ` · CPU ${Math.round(d.health.cpu)}%` : ""}`}</span></div>`).join("");
+        <span class="x">${d.status === "down" ? (d.error_kind === "auth" ? "SNMP LOGIN REJECTED" : "UNREACHABLE") : d.stale ? "NO FRESH DATA" : `${d.ports_up}/${d.ports_total} ports${d.health && d.health.cpu != null ? ` · CPU ${Math.round(d.health.cpu)}%` : ""}`}</span></div>`).join("");
   }
   $("alarms").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-ack]"); if (!b) return;

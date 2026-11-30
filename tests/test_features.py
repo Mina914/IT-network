@@ -26,6 +26,7 @@ class NoNotify:
 
 def make_monitor(tmp_path, **kw):
     kw.setdefault("alerts", AlertsCfg(notify_delay_seconds=0))
+    kw.setdefault("confirm_polls", 1)
     cfg = Config(db_path=str(tmp_path / "t.db"), **kw)
     m = Monitor(cfg, Database(cfg.db_path), NoNotify())
     m.add_device(Device("CORE", "10.0.0.1", "core", 0))

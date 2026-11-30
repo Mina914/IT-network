@@ -107,6 +107,23 @@ class SnmpError(Exception):
     pass
 
 
+# The columns every port status depends on. If one of them cannot be read completely,
+# the poll fails instead of guessing (a missing ifOperStatus must never look like "down").
+REQUIRED = ("type", "descr", "admin", "oper")
+
+
+def error_kind(msg: str) -> str:
+    """Classify an SNMP failure so the dashboard says WHY a switch is not answering."""
+    m = msg.lower()
+    if any(w in m for w in ("unknownusername", "unknown user", "digest",
+                            "decryptionerror", "decryption error", "unsupportedseclevel",
+                            "authorization", "authenticationfailure")):
+        return "auth"         # switch answers, but rejects our SNMPv3 user/keys
+    if "timeout" in m or "no snmp response" in m or "timed out" in m:
+        return "timeout"      # nothing came back: switch off, path down, ACL, or wrong IP
+    return "error"
+
+
 def _text(v) -> str:
     try:
         return bytes(v).decode("utf-8", "replace").strip("\x00 ").strip()
@@ -164,8 +181,9 @@ class SnmpBackend:
         return [None if v.__class__.__name__ in ("NoSuchObject", "NoSuchInstance", "EndOfMibView") else v
                 for v in vals]
 
-    async def _walk(self, dev, target, oid, context: str = "") -> dict[tuple, object]:
-        """Walk one column; returns {index_tuple: value}."""
+    async def _walk(self, dev, target, oid, context: str = "", required: bool = False) -> dict[tuple, object]:
+        """Walk one column; returns {index_tuple: value}.
+        required=True: an error status raises instead of silently returning a partial column."""
         base = tuple(int(x) for x in oid.split("."))
         out = {}
         async for err, status, idx, vbs in bulk_walk_cmd(
@@ -174,6 +192,8 @@ class SnmpBackend:
             if err:
                 raise SnmpError(str(err))
             if status:      # e.g. noSuchName: the MIB is not supported -> empty column
+                if required:
+                    raise SnmpError(f"walk of {oid} failed: {status.prettyPrint()}")
                 break
             for name, val in vbs:
                 o = tuple(name)
@@ -205,7 +225,8 @@ class SnmpBackend:
         target = await self._target(dev)
         sysdescr, uptime, sysname = await self._get(dev, target, SYS_DESCR, SYS_UPTIME, SYS_NAME)
 
-        cols = {k: await self._walk(dev, target, oid) for k, oid in COLUMNS.items()}
+        cols = {k: await self._walk(dev, target, oid, required=k in REQUIRED) for k, oid in COLUMNS.items()}
+        await self._complete_status(dev, target, cols)
         cdp = {k: await self._walk(dev, target, oid) for k, oid in CDP.items()}
 
         neighbors: dict[int, dict] = {}
@@ -233,8 +254,9 @@ class SnmpBackend:
                 name=g("name", "", _text) or short_ifname(descr),
                 descr=descr,
                 alias=g("alias", "", _text),
-                admin=ADMIN.get(g("admin", 2), "down"),
-                oper=OPER.get(g("oper", 2), "down"),
+                # never default to "down": a value we could not read is "unknown"
+                admin=ADMIN.get(g("admin", 0), "unknown"),
+                oper=OPER.get(g("oper", 0), "unknown"),
                 speed=g("speed", 0),
                 vlan=g("vlan"),
                 trunk=g("trunk", 2) == 1,
@@ -257,6 +279,45 @@ class SnmpBackend:
                      "location": _text(location) if location is not None else "",
                      "ntp": int(ntp) if ntp is not None else None},
         }
+
+    async def _complete_status(self, dev, target, cols: dict):
+        """Make sure every port has BOTH ifAdminStatus and ifOperStatus.
+        A walk can come back short (lost/oversized response, agent busy). The missing
+        rows are fetched again with a direct GET; anything still missing stays unknown."""
+        ports = [idx for idx, t in cols["type"].items() if int(t) in IF_TYPES]
+        for col in ("admin", "oper"):
+            missing = [idx for idx in ports if idx not in cols[col]]
+            for i in range(0, len(missing), 20):
+                chunk = missing[i:i + 20]
+                vals = await self._get_optional(dev, target, *[
+                    COLUMNS[col] + "." + ".".join(str(x) for x in idx) for idx in chunk])
+                for idx, v in zip(chunk, vals):
+                    if v is not None:
+                        cols[col][idx] = v
+            still = [idx for idx in ports if idx not in cols[col]]
+            if still:
+                log.warning("%s: %s missing for %d port(s) after retry; marked unknown",
+                            dev.name, "ifOperStatus" if col == "oper" else "ifAdminStatus", len(still))
+
+    async def poll_status(self, dev: Device) -> dict:
+        """Light, fast check between full refreshes: only sysUpTime and the up/down state
+        of every port (ifAdminStatus + ifOperStatus). Read-only, a few packets per switch."""
+        try:
+            target = await self._target(dev)
+            (uptime,) = await self._get(dev, target, SYS_UPTIME)
+            cols = {k: await self._walk(dev, target, COLUMNS[k], required=True) for k in ("type", "admin", "oper")}
+            await self._complete_status(dev, target, cols)
+        except BaseException:
+            self._reset(dev)
+            raise
+        status = {}
+        for idx, t in cols["type"].items():
+            if int(t) not in IF_TYPES:
+                continue
+            a, o = cols["admin"].get(idx), cols["oper"].get(idx)
+            status[idx[0]] = (ADMIN.get(int(a), "unknown") if a is not None else "unknown",
+                              OPER.get(int(o), "unknown") if o is not None else "unknown")
+        return {"uptime": int(uptime) // 100, "status": status}
 
     async def _health(self, dev, target) -> dict:
         w = {k: await self._walk(dev, target, oid) for k, oid in HEALTH.items()}

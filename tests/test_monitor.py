@@ -16,8 +16,8 @@ class FakeNotifier:
         self.sent.append(("recovered" if recovered else "alarm", alarm["message"]))
 
 
-def make(tmp_path, delay=0, alert_on="uplinks"):
-    cfg = Config(db_path=str(tmp_path / "t.db"), alerts=AlertsCfg(notify_delay_seconds=delay, alert_on=alert_on))
+def make(tmp_path, delay=0, alert_on="uplinks", confirm=1):
+    cfg = Config(db_path=str(tmp_path / "t.db"), confirm_polls=confirm, alerts=AlertsCfg(notify_delay_seconds=delay, alert_on=alert_on))
     n = FakeNotifier()
     m = Monitor(cfg, Database(cfg.db_path), n)
     m.add_device(Device("CORE", "10.0.0.1", "core", 0))
