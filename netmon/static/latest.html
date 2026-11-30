@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetMon · Latest data</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/ops.css">
+<script src="/static/brand.js"></script>
+</head>
+<body data-page="latest">
+<header class="ops-top">
+  <a href="/" class="ops-back">← Dashboard</a>
+  <h1><span id="brandName">NetMon</span> · Latest data</h1>
+  <nav class="ops-nav"><a href="/problems">Problems</a><a href="/latest" class="on">Latest data</a><a href="/report">Reports</a></nav>
+</header>
+<main class="ops-main">
+  <div class="ops-filters">
+    <label>Switch <select id="device"><option value="">All</option></select></label>
+    <label>Group <select id="group"><option value="">All</option><option>Availability</option><option>System</option><option>Health</option><option>Interfaces</option></select></label>
+    <label class="grow">Item <input id="q" type="search" placeholder="e.g. Te1/1/1, uplink, CPU, ping"></label>
+    <label class="chk"><input type="checkbox" id="onlyBad"> Only problems</label>
+    <span class="ops-updated" id="updated"></span>
+  </div>
+  <p class="ops-note" id="pollNote"></p>
+  <div class="ops-table-wrap">
+    <table class="ops-table">
+      <thead><tr><th>Switch</th><th>Group</th><th>Item</th><th>Last check</th><th class="num">Last value</th><th></th></tr></thead>
+      <tbody id="rows"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</main>
+<script src="/static/ops.js"></script>
+</body>
+</html>

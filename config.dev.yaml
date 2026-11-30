@@ -23,7 +23,10 @@ auth:
 # patch_panels_csv: patch-panels.csv     # switch names in it must match the devices below
 
 polling:
-  interval_seconds: 15
+  interval_seconds: 60
+  status_interval_seconds: 10
+  confirm_polls: 2
+  confirm_delay_seconds: 3
   fail_threshold: 3
 
 syslog:

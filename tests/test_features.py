@@ -380,3 +380,46 @@ def test_https_certificate_and_config(tmp_path):
 
 def test_hsts_only_with_tls(client):
     assert "strict-transport-security" not in client.get("/login").headers
+
+
+# ================================================================ Problems / Latest data
+def test_problems_and_latest_pages(client):
+    assert client.get("/api/problems").status_code == 401
+    assert client.get("/problems", follow_redirects=False).status_code == 303
+    login(client, "viewer1")
+    for page in ("/problems", "/latest"):
+        assert client.get(page).status_code == 200
+    r = client.get("/api/problems?status=all&hours=24&min_level=warning")
+    assert r.status_code == 200 and r.json() == []
+    assert client.get("/api/problems?status=bogus").status_code == 400
+    assert client.get("/api/problems?min_level=bogus").status_code == 400
+    r = client.get("/api/latest").json()
+    assert r["polling"]["interval"] == 300
+    assert any(i["item"] == "SNMP availability" and i["value"] == "unknown" for i in r["items"])
+
+
+def test_problem_levels_and_latest_items(tmp_path):
+    from netmon import ops
+
+    async def go():
+        m = make_monitor(tmp_path)
+        m.apply_snapshot("CORE", snap())
+        m.apply_snapshot("F1-SW1", snap(up(), pc(), health={"cpu": 97, "temps": [], "fans": [], "psus": []}))
+        m.apply_snapshot("F1-SW1", snap(up(), pc(), health={"cpu": 97, "temps": [], "fans": [], "psus": []}))
+        m.apply_port_status("F1-SW1", "Te1/1/1", "down")
+        for _ in range(3):
+            m.apply_poll_failure("CORE", "No SNMP response received before timeout", "timeout")
+        rows = ops.problems(m.db)
+        levels = {r["message"].split(":")[0]: r["level"] for r in rows}
+        assert levels == {"Switch unreachable": "disaster", "Link down": "high", "High CPU on F1-SW1": "warning"}
+        assert [r["level"] for r in rows] == ["disaster", "high", "warning"]       # most severe first
+        assert [r["level"] for r in ops.problems(m.db, min_level="high")] == ["disaster", "high"]
+        assert all(r["status"] == "PROBLEM" for r in rows)
+        items = ops.latest(m, "F1-SW1")
+        by = {i["item"]: i for i in items}
+        assert by["CPU utilisation"]["value"] == 97 and not by["CPU utilisation"]["ok"]
+        assert by["Te1/1/1 (UPLINK to CORE): status"]["value"] == "down"
+        assert not by["Te1/1/1 (UPLINK to CORE): status"]["ok"]
+        assert by["Gi1/0/5 (Room 105 PC): bits received"]["graph"] == "Gi1/0/5"
+        assert {i["device"] for i in items} == {"F1-SW1"}
+    run(go())

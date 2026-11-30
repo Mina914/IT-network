@@ -28,8 +28,21 @@ branding:
 db_path: netmon.db
 
 polling:
-  interval_seconds: 30     # full SNMP poll of every switch (syslog gives instant alarms in between)
-  fail_threshold: 3        # failed polls in a row before "switch unreachable"
+  interval_seconds: 300        # FULL refresh of every switch: all ports, counters, CDP, health, PoE (5 min)
+  status_interval_seconds: 30  # LIGHT check between full refreshes: only port up/down + uptime (0 = off)
+  confirm_polls: 2             # a port change counts only after this many identical SNMP readings
+  confirm_delay_seconds: 5     # time between those readings (a flap shorter than this is ignored)
+  fail_threshold: 3            # failed readings in a row before "switch unreachable" (retried every 10 s)
+
+# ICMP ping of every switch (uses the server's own `ping` command). Tells "switch down"
+# (no ping, no SNMP) apart from "only SNMP is not answering" (ping OK).
+ping:
+  enabled: true
+  interval_seconds: 60
+  count: 3
+  timeout_seconds: 1
+  loss_warning_percent: 20     # warning after 2 checks in a row at/above this loss
+  rtt_warning_ms: 100          # warning after 2 checks in a row slower than this
 
 syslog:
   enabled: true

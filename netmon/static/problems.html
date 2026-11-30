@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetMon · Problems</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/ops.css">
+<script src="/static/brand.js"></script>
+</head>
+<body data-page="problems">
+<header class="ops-top">
+  <a href="/" class="ops-back">← Dashboard</a>
+  <h1><span id="brandName">NetMon</span> · Problems</h1>
+  <nav class="ops-nav"><a href="/problems" class="on">Problems</a><a href="/latest">Latest data</a><a href="/report">Reports</a></nav>
+</header>
+<main class="ops-main">
+  <div class="sevbar" id="sevbar"></div>
+  <div class="ops-filters">
+    <div class="seg" id="range">
+      <button data-v="active" class="on">Active</button><button data-v="24">Last 24 h</button><button data-v="168">Last 7 days</button><button data-v="720">Last 30 days</button>
+    </div>
+    <label>Severity at least
+      <select id="minLevel">
+        <option value="information">Information</option><option value="warning">Warning</option>
+        <option value="average">Average</option><option value="high">High</option><option value="disaster">Disaster</option>
+      </select></label>
+    <label>Switch <select id="device"><option value="">All</option></select></label>
+    <span class="ops-updated" id="updated"></span>
+  </div>
+  <div class="ops-table-wrap">
+    <table class="ops-table">
+      <thead><tr><th>Time</th><th>Severity</th><th>Recovery time</th><th>Status</th><th>Switch</th><th>Problem</th><th>Duration</th><th>Ack</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</main>
+<script src="/static/ops.js"></script>
+</body>
+</html>

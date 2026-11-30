@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import compliance, reports
+from . import compliance, ops, reports
 from .auth import COOKIE, Auth, AuthError
 from .config import Config
 from .db import Database
@@ -347,6 +348,14 @@ def create_app(cfg: Config) -> FastAPI:
     async def mobile_page():
         return FileResponse(STATIC / "mobile.html")
 
+    @app.get("/problems")
+    async def problems_page():
+        return FileResponse(STATIC / "problems.html")
+
+    @app.get("/latest")
+    async def latest_page():
+        return FileResponse(STATIC / "latest.html")
+
     @app.get("/report")
     async def report_page():
         return FileResponse(STATIC / "report.html")
@@ -434,6 +443,21 @@ def create_app(cfg: Config) -> FastAPI:
         if not alarm:
             raise HTTPException(404, "unknown alarm")
         return alarm
+
+    @app.get("/api/problems")
+    async def problems_api(status: str = "active", hours: float = 24, device: str | None = None,
+                           min_level: str = "information"):
+        if status not in ("active", "all"):
+            raise HTTPException(400, "status must be active or all")
+        try:
+            return ops.problems(db, status, min(max(hours, 1), 24 * 90), device, min_level)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/latest")
+    async def latest_api(device: str | None = None):
+        return {"polling": {"interval": cfg.poll_interval, "status_interval": cfg.status_interval,
+                            "confirm_polls": cfg.confirm_polls}, "now": time.time(), "items": ops.latest(monitor, device)}
 
     @app.get("/api/links")
     async def links():
