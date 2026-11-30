@@ -1,32 +1,36 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0f1a">
+<meta name="theme-color" content="#08090b">
+<meta name="color-scheme" content="dark light">
 <title>NetMon</title>
+<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ui.css">
 <link rel="stylesheet" href="/static/mobile.css">
+<script src="/static/brand.js"></script>
 </head>
-<body>
-<header>
-  <div class="row">
-    <div class="brand"><span class="logo" id="brandLogo">◉</span> <span id="brandName">NetMon</span></div>
-    <span class="conn" id="conn"><i></i><span id="connText">…</span></span>
-  </div>
-  <div class="stats">
-    <div class="stat" id="sAl"><b id="nAl">0</b><span>alarms</span></div>
-    <div class="stat"><b id="nSw">–</b><span>switches</span></div>
-    <div class="stat"><b id="nLk">–</b><span>uplinks</span></div>
-  </div>
+<body class="mobile">
+<header class="m-top">
+  <div class="brand"><span class="mark" id="brandLogo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M11 6.9 6.1 16M13 6.9l4.9 9.1M7.2 18h9.6"/></svg></span> <span id="brandName">NetMon</span></div>
+  <span class="conn" id="conn"><i></i><span id="connText">…</span></span>
 </header>
 <main>
-  <h2>Active alarms</h2>
-  <div id="alarms"></div>
+  <section class="m-verdict" id="sAl">
+    <span class="k">Active alarms</span>
+    <b id="nAl">0</b>
+  </section>
+  <div class="m-stats">
+    <div><span class="k">Switches up</span><b id="nSw">–</b></div>
+    <div><span class="k">Uplinks up</span><b id="nLk">–</b></div>
+  </div>
+  <h2>Alarms</h2>
+  <div id="alarms" class="m-list"></div>
   <h2>Switches</h2>
-  <div id="switches"></div>
-  <p class="foot"><a href="/">Open full dashboard</a></p>
+  <div id="switches" class="m-list"></div>
+  <p class="foot"><a href="/">Open the command center</a></p>
 </main>
-<script src="/static/brand.js"></script>
 <script src="/static/mobile.js"></script>
 </body>
 </html>

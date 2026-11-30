@@ -26,7 +26,9 @@
     while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
     return `${b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1)} ${u[i]}`;
   };
-  const stamp = () => { $("updated").textContent = `Updated ${new Date().toLocaleTimeString()}`; };
+  const stamp = () => { $("updated").textContent = `Updated ${new Date().toLocaleTimeString([], { hour12: false })}`; };
+  const shell = window.NetMonShell;
+  const empty = (cols, text, ok) => `<tr><td colspan="${cols}" class="empty">${ok ? `<span class="empty-state">${shell ? shell.icon("check") : ""}<b>${text}</b></span>` : text}</td></tr>`;
   const params = new URLSearchParams(location.search);
 
   async function fillDevices() {
@@ -49,19 +51,19 @@
       const active = range === "active" ? rows : rows.filter((r) => r.status === "PROBLEM");
       $("sevbar").innerHTML = LEVELS.map((l) => {
         const n = active.filter((r) => r.level === l).length;
-        return `<div class="sev-tile ${n ? "" : "zero"}" style="--c: var(--sev-${l})"><div class="n">${n}</div><div class="k">${LABEL[l]}</div></div>`;
+        return `<div class="sev-tile ${n ? "" : "zero"}" style="--c: var(--sev-${l})"><div class="k">${LABEL[l]}</div><div class="n">${n}</div></div>`;
       }).join("");
       $("rows").innerHTML = rows.length ? rows.map((r) => `
         <tr class="${r.status === "RESOLVED" ? "resolved" : ""}">
-          <td class="nowrap">${esc(fmtTime(r.raised_ts))}</td>
-          <td><span class="sev" style="--c: var(--sev-${r.level})">${LABEL[r.level]}</span></td>
-          <td class="nowrap">${esc(fmtTime(r.cleared_ts))}</td>
-          <td class="${r.status === "PROBLEM" ? "st-problem" : "st-resolved"}">${r.status}</td>
-          <td class="nowrap"><a href="/latest?device=${encodeURIComponent(r.device)}">${esc(r.device)}</a></td>
+          <td class="nowrap mono muted">${esc(fmtTime(r.raised_ts))}</td>
+          <td><span class="sev ${r.level}">${LABEL[r.level]}</span></td>
+          <td><span class="${r.status === "PROBLEM" ? "st-problem" : "st-resolved"}">${r.status}</span></td>
+          <td class="nowrap"><a href="/#switch=${encodeURIComponent(r.device)}" title="Inspect ${esc(r.device)}">${esc(r.device)}</a></td>
           <td>${esc(r.message)}</td>
+          <td class="nowrap mono muted">${esc(fmtTime(r.cleared_ts)) || "—"}</td>
           <td class="num">${fmtDur(r.duration)}</td>
-          <td class="nowrap">${r.acked_by ? `✔ ${esc(r.acked_by)}` : r.status === "PROBLEM" && role === "admin" ? `<button data-ack="${r.id}">Acknowledge</button>` : "No"}</td>
-        </tr>`).join("") : `<tr><td colspan="8" class="muted">✅ No problems ${range === "active" ? "right now" : "in this period"}.</td></tr>`;
+          <td class="nowrap">${r.acked_by ? `<span class="acked">${esc(r.acked_by)}</span>` : r.status === "PROBLEM" && role === "admin" ? `<button data-ack="${r.id}">Acknowledge</button>` : `<span class="muted">No</span>`}</td>
+        </tr>`).join("") : empty(8, `No problems ${range === "active" ? "right now" : "in this period"}.`, true);
       stamp();
     };
     $("range").addEventListener("click", (e) => {
@@ -103,7 +105,7 @@
       <text x="${L - 6}" y="${y(max * f) + 4}" text-anchor="end">${esc(unitFmt(max * f))}</text>`).join("");
     const lines = series.map((s) => `<polyline class="${s.cls}" points="${points.map((p) => `${x(p[0]).toFixed(1)},${y(p[s.i]).toFixed(1)}`).join(" ")}"/>`).join("");
     const lbl = [t0, t1].map((t, i) => `<text x="${i ? W - R : L}" y="${H - 6}" text-anchor="${i ? "end" : "start"}">${esc(fmtTime(t))}</text>`).join("");
-    return `<div class="legend">${series.map((s) => `<span><i style="background:var(${s.cls === "s1" ? "--accent" : "--up"})"></i>${esc(s.name)}</span>`).join("")}</div>
+    return `<div class="legend">${series.map((s) => `<span><i style="background:var(${s.cls === "s1" ? "--series-in" : "--series-out"})"></i>${esc(s.name)}</span>`).join("")}</div>
       <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="history chart">${grid}${lines}${lbl}</svg>`;
   }
 
@@ -119,14 +121,15 @@
         const key = `${it.device}|${it.graph}|${it.item}`;
         const old = it.ts && now - it.ts > staleAfter;
         return `<tr>
-          <td class="nowrap">${esc(it.device)}</td><td class="muted">${esc(it.group)}</td>
+          <td class="nowrap"><a href="/#switch=${encodeURIComponent(it.device)}">${esc(it.device)}</a></td><td class="muted">${esc(it.group)}</td>
           <td>${esc(it.item)}${it.raw && it.group === "Interfaces" && typeof it.raw === "number" ? ` <span class="muted">· changed ${esc(ago(it.raw))}</span>` : ""}
               ${it.raw && typeof it.raw === "string" ? `<div class="muted">${esc(it.raw)}</div>` : ""}</td>
-          <td class="nowrap ${old ? "stale" : "muted"}" title="${esc(fmtTime(it.ts))}">${it.ts ? esc(ago(it.ts)) : "—"}${old ? " ⚠" : ""}</td>
+          <td class="nowrap mono ${old ? "stale" : "muted"}" title="${esc(fmtTime(it.ts))}${old ? " · no fresh reading" : ""}">${it.ts ? esc(ago(it.ts)) : "—"}${old ? " · stale" : ""}</td>
           <td class="num ${it.ok ? "" : "bad"}">${esc(fmtValue(it))}</td>
           <td>${it.graph ? `<button data-graph="${esc(key)}" data-n="${n}">${open === key ? "Hide" : "Graph"}</button>` : ""}</td>
         </tr>${open === key ? `<tr class="chart-row"><td colspan="6" id="chartCell">Loading…</td></tr>` : ""}`;
-      }).join("") : `<tr><td colspan="6" class="muted">No items match.</td></tr>`;
+      }).join("") : empty(6, "No items match.");
+      $("itemCount").textContent = `${list.length.toLocaleString()} of ${items.length.toLocaleString()} items`;
       if (open && $("chartCell")) drawChart(open);
     };
     const drawChart = async (key) => {
@@ -145,7 +148,7 @@
       staleAfter = (p.status_interval && p.status_interval < p.interval ? p.status_interval * 3 : p.interval * 2) + 60;
       $("pollNote").textContent = `Full SNMP refresh every ${fmtDur(p.interval)}` +
         (p.status_interval && p.status_interval < p.interval ? `, port up/down checked every ${fmtDur(p.status_interval)}` : "") +
-        `. A port change counts after ${p.confirm_polls} matching reading${p.confirm_polls > 1 ? "s" : ""}. ⚠ = no fresh reading.`;
+        `. A port change counts after ${p.confirm_polls} matching reading${p.confirm_polls > 1 ? "s" : ""}. “stale” means no fresh reading.`;
       render(); stamp();
     };
     for (const id of ["device", "group", "onlyBad"]) $(id).addEventListener("change", render);
@@ -166,6 +169,7 @@
     missed_restart: "warning", expected: "information" };
 
   async function verifyPage() {
+    if (shell) shell.setConn("", "Refreshes every 30 s");
     let role = "viewer", wasRunning = false, timer = null;
     try { role = (await api("/api/me")).role; } catch { /* viewer */ }
     if (role !== "admin") $("runBtn").hidden = true;
@@ -173,16 +177,16 @@
       const v = await api("/api/verify");
       if (!v.enabled) {
         $("tiles").innerHTML = ""; $("runBtn").hidden = true;
-        $("diffs").innerHTML = `<tr><td colspan="5" class="muted">Verification is off (verify.enabled: false in config.yaml).</td></tr>`;
+        $("diffs").innerHTML = empty(5, "Verification is off (verify.enabled: false in config.yaml).");
         $("rows").innerHTML = ""; return;
       }
-      const tile = (n, k, lvl, extra = "") => `<div class="sev-tile ${n ? "" : "zero"}" style="--c: var(--sev-${lvl})"><div class="n">${n}${extra}</div><div class="k">${k}</div></div>`;
+      const tile = (n, k, lvl, extra = "") => `<div class="sev-tile ${n ? "" : "zero"}" style="--c: var(--sev-${lvl})"><div class="k">${k}</div><div class="n">${n}${extra}</div></div>`;
       const acc = v.accuracy == null ? "—" : v.accuracy;
-      $("tiles").innerHTML = `<div class="sev-tile" style="--c: var(${v.differences ? "--warn" : "--up"})"><div class="n">${acc}${v.accuracy == null ? "" : "%"}</div><div class="k">Accuracy (${v.checked} items, ${v.switches} switches)</div></div>`
+      $("tiles").innerHTML = `<div class="sev-tile" style="--c: var(${v.differences ? "--warn" : "--ok"})" title="${v.checked} items on ${v.switches} switches"><div class="k">Accuracy · ${v.checked} items</div><div class="n">${acc}${v.accuracy == null ? "" : "%"}</div></div>`
         + tile(v.counts.false_alarm, "False alarms", "high") + tile(v.counts.missed_problem, "Missed problems", "disaster")
         + tile(v.counts.state_differs, "Other differences", "average") + tile(v.counts.missed_restart, "Missed restarts", "warning");
       $("runBtn").disabled = v.running;
-      $("runBtn").textContent = v.running ? "Verifying…" : "Verify now";
+      $("runBtn").querySelector("span").textContent = v.running ? "Verifying…" : "Verify now";
       $("runNote").textContent = (v.last_run ? `Last full run ${ago(v.last_run)}` : "Not run yet")
         + (v.interval ? ` · runs by itself every ${fmtDur(v.interval)}` : "");
       const res = v.results.filter((r) => !$("onlyBad").checked || !r.ok);
@@ -190,20 +194,20 @@
         ...r.changing.map((d) => ({ ...d, device: r.device, kind: "changing" }))]);
       $("diffs").innerHTML = diffs.length ? diffs.map((d) => `<tr>
           <td class="nowrap">${esc(d.device)}</td>
-          <td>${d.kind === "changing" ? `<span class="muted">Changed while checking</span>` : `<span class="sev" style="--c: var(--sev-${KIND_LEVEL[d.kind]})">${KIND[d.kind]}</span>`}</td>
+          <td>${d.kind === "changing" ? `<span class="muted">Changed while checking</span>` : `<span class="sev ${KIND_LEVEL[d.kind]}">${KIND[d.kind]}</span>`}</td>
           <td>${esc(d.item)}</td><td>${esc(d.shown)}</td><td class="${d.kind === "expected" || d.kind === "changing" ? "" : "bad"}">${esc(d.actual)}</td></tr>`).join("")
-        : `<tr><td colspan="5" class="ok-ink">✅ ${v.switches ? "NetMon matches every switch." : "No run yet."}</td></tr>`;
+        : empty(5, v.switches ? "NetMon matches every switch." : "No run yet.", !!v.switches);
       $("rows").innerHTML = res.length ? res.map((r) => {
         const n = r.differences.filter((d) => d.kind !== "expected").length;
         return `<tr>
-          <td class="nowrap"><a href="/latest?device=${encodeURIComponent(r.device)}">${esc(r.device)}</a> <span class="muted">${esc(r.host)}</span></td>
-          <td class="${r.ok ? "ok-ink" : "bad"}">${r.ok ? "✔ matches" : "✖ differs"}</td>
+          <td class="nowrap"><a href="/#switch=${encodeURIComponent(r.device)}">${esc(r.device)}</a> <span class="muted mono small">${esc(r.host)}</span></td>
+          <td><span class="pill ${r.ok ? "up" : "alarm"}">${r.ok ? "Matches" : "Differs"}</span></td>
           <td class="nowrap muted" title="${esc(fmtTime(r.ts))}">${ago(r.ts)}</td>
           <td>${r.snmp_ok ? "answers" : `<span class="bad">no answer</span>${r.error ? ` <span class="muted">${esc(r.error)}</span>` : ""}`}</td>
           <td>${r.ping ? (r.ping.loss >= 100 ? `<span class="bad">no reply</span>` : `${r.ping.rtt != null ? r.ping.rtt + " ms" : "OK"}${r.ping.loss ? ` · ${r.ping.loss}% loss` : ""}`) : "—"}</td>
           <td class="num">${r.checked}</td><td class="num ${n ? "bad" : ""}">${n}</td>
           <td>${role === "admin" ? `<button data-dev="${esc(r.device)}">Verify</button>` : ""}</td></tr>`;
-      }).join("") : `<tr><td colspan="8" class="muted">${v.switches ? "No switch with differences." : "Press Verify now, or wait for the automatic run."}</td></tr>`;
+      }).join("") : empty(8, v.switches ? "No switch with differences." : "Press Verify now, or wait for the automatic run.", !!v.switches);
       stamp();
       if (v.running && !timer) timer = setInterval(() => load().catch(() => {}), 2000);
       if (!v.running && timer) { clearInterval(timer); timer = null; }
@@ -221,6 +225,6 @@
   }
 
   ({ problems: problemsPage, latest: latestPage, verify: verifyPage }[page])().catch((e) => {
-    $("rows").innerHTML = `<tr><td colspan="8" class="bad">${esc(e.message)}</td></tr>`;
+    $("rows").innerHTML = `<tr><td colspan="8" class="empty bad">${esc(e.message)}</td></tr>`;
   });
 })();

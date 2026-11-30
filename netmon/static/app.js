@@ -12,7 +12,7 @@
     thresholds: {},
     demo: false,
     me: { username: "", role: "admin", auth_enabled: false },
-    view: "overview",
+    view: "command",
     openDev: null,            // switch name, or "panel:<name>"
     selPort: null,
     portFilter: "all",
@@ -89,21 +89,111 @@
     };
   };
 
-  // ------------------------------------------------------------------ topology
-  const box = (bg, border, hbg, hb) => ({ background: bg, border, highlight: { background: hbg, border: hb }, hover: { background: hbg, border: hb } });
-  const PALETTES = {
-    dark: {
-      up: box("#0f2a1d", "#22c55e", "#14402a", "#4ade80"), warning: box("#2b2210", "#f59e0b", "#3d2f12", "#fbbf24"),
-      down: box("#2d1111", "#ef4444", "#451616", "#f87171"), unknown: box("#172033", "#64748b", "#1e293b", "#94a3b8"),
-      panel: box("#141b2a", "#475569", "#1e293b", "#94a3b8"), font: "#e6edf6", bold: "#ffffff", panelFont: "#94a3b8", label: "#5c6b85",
-    },
-    light: {
-      up: box("#dcfce7", "#16a34a", "#bbf7d0", "#15803d"), warning: box("#fef3c7", "#d97706", "#fde68a", "#b45309"),
-      down: box("#fee2e2", "#dc2626", "#fecaca", "#b91c1c"), unknown: box("#f1f5f9", "#94a3b8", "#e2e8f0", "#64748b"),
-      panel: box("#f8fafc", "#94a3b8", "#e2e8f0", "#64748b"), font: "#0f172a", bold: "#020617", panelFont: "#475569", label: "#64748b",
-    },
+  // ------------------------------------------------------------------ severity (same levels as the Problems page)
+  const LEVELS = ["disaster", "high", "average", "warning", "information"];
+  const LEVEL_LABEL = { disaster: "Disaster", high: "High", average: "Average", warning: "Warning", information: "Info" };
+  const levelOf = (a) => {       // mirrors netmon/ops.py problem_level()
+    const key = a.key || "", sev = a.severity;
+    if (sev === "info") return "information";
+    if (key.endsWith("|*")) return sev === "critical" ? "disaster" : "average";
+    if (key.includes("|#")) {
+      const kind = key.split("|#")[1].split(":")[0];
+      if (sev === "critical") return "high";
+      return ["temp", "fan", "psu", "loss"].includes(kind) ? "average" : "warning";
+    }
+    return sev === "critical" ? "high" : "warning";
   };
-  let COLORS = PALETTES[document.documentElement.dataset.theme === "light" ? "light" : "dark"];
+  const shell = window.NetMonShell || { icon: () => "", setPage() {}, setStatus() {}, setConn() {}, slot: () => null };
+  const I = shell.icon;
+
+  // ------------------------------------------------------------------ topology
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  let COLORS = {};
+  const readColors = () => {
+    COLORS = {
+      surface: css("--surface"), surface2: css("--surface-2"), line: css("--line-2"), line3: css("--line-3"),
+      text: css("--text"), text2: css("--text-2"), text3: css("--text-3"), text4: css("--text-4"),
+      ok: css("--ok"), warn: css("--warn"), crit: css("--crit"), unk: css("--unk"), accent: css("--accent"),
+      font: css("--font"), mono: css("--mono"), light: document.documentElement.dataset.theme === "light",
+    };
+  };
+  readColors();
+  const statusColor = (s) => ({ up: COLORS.ok, warning: COLORS.warn, down: COLORS.crit }[s] || COLORS.unk);
+  const alpha = (hex, a) => {            // "#rrggbb" + alpha -> rgba()
+    const m = /^#([0-9a-f]{6})$/i.exec(hex || "");
+    if (!m) return hex;
+    const n = parseInt(m[1], 16);
+    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+  };
+  const rrect = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
+
+  // a switch on the map: name, IP, a status rail and a ports-up gauge
+  function switchRenderer({ ctx, id, x, y, state: { selected, hover } }) {
+    const d = S.devices.get(id);
+    if (!d) return { drawNode() {}, nodeDimensions: { width: 10, height: 10 } };
+    const core = d.role === "core";
+    ctx.font = `600 ${core ? 13 : 12}px ${COLORS.font}`;
+    const nameW = ctx.measureText(d.name).width;
+    ctx.font = `400 10.5px ${COLORS.mono}`;
+    const ipW = ctx.measureText(d.host).width;
+    const w = Math.max(nameW, ipW) + 34, h = core ? 46 : 42;
+    const c = statusColor(d.status), down = d.status === "down";
+    const nAl = [...S.alarms.values()].filter((a) => a.device === id && a.severity !== "info").length;
+    return {
+      drawNode() {
+        const x0 = x - w / 2, y0 = y - h / 2;
+        ctx.save();
+        if (down || selected || hover) { ctx.shadowColor = down ? alpha(COLORS.crit, .45) : "rgba(0,0,0,.25)"; ctx.shadowBlur = down ? 18 : 10; }
+        rrect(ctx, x0, y0, w, h, 6);
+        ctx.fillStyle = down ? (COLORS.light ? "#fff1f2" : "#2a1014") : COLORS.surface2;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = selected ? 2 : 1;
+        ctx.strokeStyle = selected ? COLORS.accent : down ? COLORS.crit : hover ? COLORS.line3 : COLORS.line;
+        ctx.stroke();
+        // status rail
+        ctx.fillStyle = c;
+        rrect(ctx, x0 + 6, y0 + 8, 3, h - 16, 1.5); ctx.fill();
+        // text
+        ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+        ctx.fillStyle = COLORS.text; ctx.font = `600 ${core ? 13 : 12}px ${COLORS.font}`;
+        ctx.fillText(d.name, x0 + 17, y0 + (core ? 20 : 18));
+        ctx.fillStyle = COLORS.text3; ctx.font = `400 10.5px ${COLORS.mono}`;
+        ctx.fillText(d.host, x0 + 17, y0 + (core ? 35 : 32));
+        // ports-up gauge along the bottom edge
+        if (d.ports_total && d.last_poll) {
+          const gw = w - 23, pct = d.ports_up / d.ports_total;
+          ctx.fillStyle = alpha(COLORS.text3, .18); ctx.fillRect(x0 + 17, y0 + h - 6, gw, 2);
+          ctx.fillStyle = alpha(c, .9); ctx.fillRect(x0 + 17, y0 + h - 6, gw * pct, 2);
+        }
+        // alarm badge
+        if (nAl) {
+          ctx.fillStyle = COLORS.crit; ctx.beginPath(); ctx.arc(x0 + w - 2, y0 + 2, 8, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#fff"; ctx.font = `600 10px ${COLORS.mono}`; ctx.textAlign = "center"; ctx.fillText(String(nAl), x0 + w - 2, y0 + 5.5);
+        }
+        ctx.restore();
+      },
+      nodeDimensions: { width: w, height: h },
+    };
+  }
+  function panelRenderer({ ctx, id, x, y, state: { hover } }) {
+    const name = id.slice(6);
+    ctx.font = `500 10.5px ${COLORS.mono}`;
+    const w = ctx.measureText(name).width + 18, h = 22;
+    return {
+      drawNode() {
+        ctx.save();
+        rrect(ctx, x - w / 2, y - h / 2, w, h, 4);
+        ctx.fillStyle = COLORS.surface; ctx.fill();
+        ctx.setLineDash([3, 3]); ctx.strokeStyle = hover ? COLORS.text3 : COLORS.line3; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = COLORS.text3; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `500 10.5px ${COLORS.mono}`;
+        ctx.fillText(name, x, y + .5);
+        ctx.restore();
+      },
+      nodeDimensions: { width: w, height: h },
+    };
+  }
+
   const nodes = new vis.DataSet();
   const edges = new vis.DataSet();
   let floorLabels = [];
@@ -111,36 +201,55 @@
   $("showPanels").checked = showPanels;
   const network = new vis.Network($("topo"), { nodes, edges }, {
     physics: false,
-    interaction: { hover: true, tooltipDelay: 120, zoomSpeed: 0.6 },
-    nodes: {
-      shape: "box", margin: { top: 8, bottom: 8, left: 12, right: 12 }, borderWidth: 2,
-      shapeProperties: { borderRadius: 8 },
-      font: { color: COLORS.font, face: "Segoe UI, system-ui, sans-serif", size: 13, multi: "html", bold: { size: 14, color: COLORS.bold } },
-    },
-    edges: { smooth: { type: "cubicBezier", forceDirection: "vertical", roundness: 0.45 }, selectionWidth: 1, hoverWidth: 1 },
+    interaction: { hover: true, tooltipDelay: 150, zoomSpeed: 0.6, keyboard: false },
+    nodes: { shape: "custom", ctxRenderer: switchRenderer },
+    edges: { smooth: { type: "cubicBezier", forceDirection: "horizontal", roundness: 0.55 }, selectionWidth: 0.5, hoverWidth: 0.5 },
   });
 
+  // "Spine" layout: the core in the middle, floors stacked in columns to its left and right.
+  // It keeps every switch label readable on a normal screen, unlike one long row of floors.
   function layoutPositions(devs) {
     const pos = {};
     floorLabels = [];
     const cores = devs.filter((d) => d.role === "core").sort((a, b) => a.name.localeCompare(b.name));
     const dists = devs.filter((d) => d.role === "distribution").sort((a, b) => a.name.localeCompare(b.name));
     const acc = devs.filter((d) => d.role !== "core" && d.role !== "distribution");
-    const row = (list, y, gap) => list.forEach((d, i) => { pos[d.name] = { x: (i - (list.length - 1) / 2) * gap, y }; });
-    row(cores, -150, 260);
-    if (cores.length) floorLabels.push({ text: "CORE / SERVER ROOM", x: 0, y: -195 });
-    row(dists, 0, 200);
-    const yAcc = dists.length ? 150 : 110;
+    const ROW = 56, FLOOR_GAP = 50, COL = 330, SUBCOL = 190, MAX_ROWS = 10;
+    cores.forEach((d, i) => { pos[d.name] = { x: 0, y: (i - (cores.length - 1) / 2) * 76 }; });
+    if (cores.length) floorLabels.push({ text: "CORE", x: 0, y: -((cores.length - 1) / 2) * 76 - 40, align: "center" });
+    const half = Math.ceil(dists.length / 2);
+    [dists.slice(0, half), dists.slice(half)].forEach((list, side) => list.forEach((d, i) => {
+      pos[d.name] = { x: (side ? 1 : -1) * 170, y: (i - (list.length - 1) / 2) * 76 };
+    }));
     const floors = [...new Set(acc.map((d) => d.floor))].sort((a, b) => a - b);
-    const SW = 118, FG = 40;
-    const groups = floors.map((f) => acc.filter((d) => d.floor === f).sort((a, b) => a.name.localeCompare(b.name)));
-    const total = groups.reduce((t, g) => t + g.length * SW, 0) + FG * (groups.length - 1);
-    let x = -total / 2 + SW / 2;
-    groups.forEach((g, gi) => {
-      const x0 = x;
-      g.forEach((d) => { pos[d.name] = { x, y: yAcc }; x += SW; });
-      floorLabels.push({ text: `FLOOR ${floors[gi]}`, x: (x0 + x - SW) / 2, y: yAcc + (showPanels ? 140 : 50) });
-      x += FG;
+    const groups = floors.map((f) => ({ f, list: acc.filter((d) => d.floor === f).sort((a, b) => a.name.localeCompare(b.name)) }));
+    // split the floors into a left and a right half with about the same number of switches
+    const total = acc.length;
+    let run = 0;
+    const sides = [[], []];
+    for (const g of groups) { (run < total / 2 ? sides[0] : sides[1]).push(g); run += g.list.length; }
+    if (!sides[1].length && sides[0].length > 1) sides[1].push(sides[0].pop());
+    const base = (dists.length ? COL + 60 : COL);
+    sides.forEach((gs, side) => {
+      const dir = side ? 1 : -1;
+      // wrap into extra columns when a side is very tall
+      const cols = [[]];
+      let rows = 0;
+      for (const g of gs) {
+        if (rows && rows + g.list.length > MAX_ROWS) { cols.push([]); rows = 0; }
+        cols[cols.length - 1].push(g); rows += g.list.length;
+      }
+      cols.forEach((col, ci) => {
+        const h = col.reduce((t, g) => t + g.list.length * ROW, 0) + FLOOR_GAP * (col.length - 1);
+        let y = -h / 2 + ROW / 2;
+        const x = dir * (base + ci * SUBCOL);
+        col.forEach((g) => {
+          const y0 = y;
+          g.list.forEach((d) => { pos[d.name] = { x, y }; y += ROW; });
+          floorLabels.push({ text: `FLOOR ${g.f}`, x, y: y0 - 33, align: "center" });
+          y += FLOOR_GAP;
+        });
+      });
     });
     return pos;
   }
@@ -149,14 +258,14 @@
     const alarms = [...S.alarms.values()].filter((a) => a.device === d.name).length;
     const h = healthSummary(d);
     return [
-      `${d.name}  (${d.host})`,
-      model(d) && `Model: ${model(d)}`,
-      `Status: ${d.status.toUpperCase()}`,
-      `Ports up: ${d.ports_up}/${d.ports_total}`,
+      `${d.name}  ·  ${d.host}`,
+      model(d) && `Model ${model(d)}`,
+      `Status ${d.status.toUpperCase()}`,
+      `Ports up ${d.ports_up}/${d.ports_total}`,
       h.cpu != null && `CPU ${Math.round(h.cpu)}%  ·  Temp ${h.temp ?? "—"}°C`,
-      alarms && `Active alarms: ${alarms}`,
-      d.uptime && `Uptime: ${fmtDur(d.uptime)}`,
-      "Click for port details",
+      alarms && `Active alarms ${alarms}`,
+      d.uptime && `Uptime ${fmtDur(d.uptime)}`,
+      "Click to inspect",
     ].filter(Boolean).join("\n");
   }
 
@@ -166,8 +275,8 @@
     const pos = layoutPositions(devs);
     const existing = new Set(nodes.getIds());
     const upd = devs.map((d) => {
-      const n = { id: d.name, label: `<b>${d.name}</b>\n${d.host}`, color: COLORS[d.status] || COLORS.unknown,
-        title: devTitle(d), borderWidth: d.status === "down" ? 3 : 2, shape: "box", font: {} };
+      // drawn by switchRenderer from the live state; any update redraws the canvas
+      const n = { id: d.name, title: devTitle(d) };
       if (!existing.has(d.name)) Object.assign(n, pos[d.name]);
       return n;
     });
@@ -179,13 +288,13 @@
         if (!sws.length) continue;
         const id = `panel:${p.name}`;
         const core = sws.every((s) => S.devices.get(s) && S.devices.get(s).role === "core");
-        const x = sws.reduce((t, s) => t + pos[s].x, 0) / sws.length - (core ? 150 : 0), y = core ? Math.min(...sws.map((s) => pos[s].y)) : Math.max(...sws.map((s) => pos[s].y)) + 85;
-        const n = { id, label: p.name, shape: "box", color: COLORS.panel, borderWidth: 1,
-          font: { size: 11, color: COLORS.panelFont }, margin: 6, title: `${p.name}\n${p.entries.length} cabled ports\nClick for the panel view` };
+        const ax = sws.reduce((t, s) => t + pos[s].x, 0) / sws.length, ay = sws.reduce((t, s) => t + pos[s].y, 0) / sws.length;
+        const x = core ? 0 : ax + Math.sign(ax || 1) * 150, y = core ? Math.max(...sws.map((s) => pos[s].y)) + 70 : ay;
+        const n = { id, shape: "custom", ctxRenderer: panelRenderer, title: `${p.name}\n${p.entries.length} cabled ports\nClick for the panel view` };
         if (!existing.has(id)) Object.assign(n, { x, y });
         pUpd.push(n);
         sws.forEach((s) => pEdges.push({ id: `pe:${p.name}:${s}`, from: s, to: id, dashes: [2, 4], width: 1,
-          color: { color: "#475569", opacity: 0.8 }, smooth: false, _down: false }));
+          color: { color: COLORS.line3, opacity: 0.9 }, smooth: false, _down: false }));
       }
     }
     nodes.update([...upd, ...pUpd]);
@@ -196,10 +305,10 @@
       const down = l.status === "down", unk = l.status === "unknown";
       return {
         id: l.id, from: l.a_device, to: l.b_device,
-        color: { color: down ? "#ef4444" : unk ? "#64748b" : "#22c55e", opacity: down ? 1 : 0.75, highlight: "#38bdf8", hover: "#38bdf8" },
-        width: down ? 5 : l.speed >= 10000 ? 2.5 : 1.5,
-        dashes: false,
-        title: `${l.a_device} ${l.a_port}  ⇄  ${l.b_device} ${l.b_port}\nSpeed: ${fmtSpeed(l.speed)}\nStatus: ${l.status.toUpperCase()}`,
+        color: { color: down ? COLORS.crit : unk ? COLORS.unk : COLORS.ok, opacity: down ? 1 : unk ? 0.5 : 0.38, highlight: COLORS.accent, hover: COLORS.accent },
+        width: down ? 3.5 : l.speed >= 10000 ? 1.8 : 1.1,
+        dashes: unk ? [4, 4] : false,
+        title: `${l.a_device} ${l.a_port}  ⇄  ${l.b_device} ${l.b_port}\nSpeed ${fmtSpeed(l.speed)}\nStatus ${l.status.toUpperCase()}`,
         _down: down,
       };
     });
@@ -211,10 +320,10 @@
 
   network.on("afterDrawing", (ctx) => {
     ctx.save();
-    ctx.font = "600 12px Segoe UI, system-ui, sans-serif";
-    ctx.fillStyle = COLORS.label;
-    ctx.textAlign = "center";
-    for (const f of floorLabels) ctx.fillText(f.text, f.x, f.y);
+    ctx.font = `500 10.5px ${COLORS.mono}`;
+    ctx.fillStyle = COLORS.text3;
+    ctx.textBaseline = "middle";
+    for (const f of floorLabels) { ctx.textAlign = f.align || "center"; ctx.fillText(f.text.split("").join(String.fromCharCode(8202)), f.x, f.y); }
     ctx.restore();
   });
   network.on("click", (p) => { if (p.nodes.length) openDrawer(p.nodes[0]); });
@@ -222,7 +331,7 @@
   network.on("blurNode", () => { $("topo").style.cursor = "default"; });
   let fitT = null;
   new ResizeObserver(() => { clearTimeout(fitT); fitT = setTimeout(() => network.fit({ animation: false }), 200); }).observe($("topo"));
-  $("fitBtn").onclick = () => network.fit({ animation: { duration: 400 } });
+  $("fitBtn").onclick = () => network.fit({ animation: { duration: 400, easingFunction: "easeInOutQuad" } });
   $("showPanels").onchange = (e) => {
     showPanels = e.target.checked; store.set("netmon.panels", showPanels ? "1" : "0");
     nodes.clear(); edges.clear(); needFit = true; renderTopology();
@@ -232,105 +341,120 @@
   setInterval(() => {
     blinkOn = !blinkOn;
     const down = edges.get({ filter: (e) => e._down });
-    if (down.length) edges.update(down.map((e) => ({ id: e.id, color: { ...e.color, color: blinkOn ? "#ef4444" : "#5b1a1a" } })));
+    if (down.length) edges.update(down.map((e) => ({ id: e.id, color: { ...e.color, opacity: blinkOn ? 1 : 0.25 } })));
   }, 600);
 
-  // ------------------------------------------------------------------ header
+  // ------------------------------------------------------------------ status strip
+  let brandName = "NetMon";
   function renderStats() {
     const devs = [...S.devices.values()];
-    // before the first SNMP reading the counts would show a misleading 0/0
-    // a switch with no reading yet is neither up nor down: wait for every first reading
+    const alarms = [...S.alarms.values()];
+    const levels = alarms.map(levelOf);
     const waiting = devs.filter((d) => !d.last_poll && d.status === "unknown").length;
-    if (!S.loaded || waiting) {
-      ["stSw", "stLinks", "stPorts"].forEach((id) => { $(id).textContent = "…"; $(id).style.color = ""; $(id).title = waiting ? `Reading ${waiting} switch(es)…` : "Loading…"; });
-      $("demoBadge").hidden = !S.demo;
-      return;
-    }
-    ["stSw", "stLinks", "stPorts"].forEach((id) => { $(id).title = ""; });
-    const up = devs.filter((d) => d.status === "up" || d.status === "warning").length;
-    $("stSw").textContent = `${up}/${devs.length}`;
-    const lu = S.links.filter((l) => l.status === "up").length;
-    $("stLinks").textContent = `${lu}/${S.links.length}`;
-    $("stLinks").style.color = lu < S.links.length ? "var(--down)" : "";
-    $("stSw").style.color = up < devs.length ? "var(--down)" : "";
-    let pu = 0, pt = 0;
-    devs.filter((d) => d.last_poll).forEach((d) => { pu += d.ports_up; pt += d.ports_total; });
-    $("stPorts").textContent = `${pu}/${pt}`;
+    shell.setStatus(!S.loaded || (waiting && !levels.length) ? null : levels);
     const n = S.alarms.size;
-    const crit = [...S.alarms.values()].filter((a) => a.severity === "critical").length;
+    const crit = alarms.filter((a) => a.severity === "critical").length;
     $("stAlarms").textContent = n;
     $("stAlarmBox").classList.toggle("on", crit > 0);
     $("stAlarmBox").classList.toggle("warnonly", n > 0 && crit === 0);
+    $("ladder").innerHTML = LEVELS.map((l) => { const c = levels.filter((x) => x === l).length;
+      return `<span class="${c ? "on" : ""}" style="--c:var(--sev-${l})" title="${LEVEL_LABEL[l]}: ${c}"></span>`; }).join("");
+    $("ladderTxt").textContent = n ? LEVELS.map((l) => [l, levels.filter((x) => x === l).length]).filter(([, c]) => c).map(([l, c]) => `${c} ${LEVEL_LABEL[l].toLowerCase()}`).join(" · ") : "none open";
     $("alarmCount").textContent = n;
-    $("alarmCount").classList.toggle("hot", n > 0);
-    document.title = n ? `(${n}) ${crit ? "🔴" : "🟠"} ${brandName}` : brandName;
-    $("demoBadge").hidden = !S.demo;
+    $("alarmCount").classList.toggle("hot", crit > 0);
+    document.title = n ? `(${n}) ${crit ? "● " : ""}${brandName}` : brandName;
     $("demoFail").hidden = !S.demo || !isAdmin();
+    renderSources();
+
+    // before the first SNMP reading the counts would show a misleading 0/0
+    const verdict = $("verdict");
+    if (!S.loaded || waiting) {
+      ["stSw", "stLinks", "stPorts"].forEach((id) => { $(id).textContent = "…"; });
+      verdict.className = "verdict";
+      $("vTitle").textContent = "Reading switches…";
+      $("vSub").textContent = waiting ? `Waiting for the first reading of ${waiting} switch${waiting > 1 ? "es" : ""}.` : "Loading…";
+      return;
+    }
+    const up = devs.filter((d) => d.status === "up" || d.status === "warning").length;
+    const lu = S.links.filter((l) => l.status === "up").length;
+    const ldown = S.links.filter((l) => l.status === "down").length;
+    let pu = 0, pt = 0;
+    devs.filter((d) => d.last_poll).forEach((d) => { pu += d.ports_up; pt += d.ports_total; });
+    $("stSw").innerHTML = `${up}<small>/${devs.length}</small>`;
+    $("stLinks").innerHTML = `${lu}<small>/${S.links.length}</small>`;
+    $("stPorts").innerHTML = `${pu}<small>/${pt}</small>`;
+    $("kSw").classList.toggle("bad", up < devs.length);
+    $("kLinks").classList.toggle("bad", ldown > 0);
+    const downSw = devs.filter((d) => d.status === "down");
+    $("stSwD").textContent = downSw.length ? `${downSw.map((d) => d.name).slice(0, 2).join(", ")}${downSw.length > 2 ? ` +${downSw.length - 2}` : ""} down` : "all answering";
+    $("stLinksD").textContent = ldown ? `${ldown} link${ldown > 1 ? "s" : ""} down` : S.links.length ? "all links up" : "none learned yet";
+    $("stPortsBar").firstElementChild.style.width = pt ? `${(100 * pu / pt).toFixed(1)}%` : "0";
+    const stale = devs.filter((d) => d.stale).length;
+    const oldest = Math.min(...devs.map((d) => d.last_verified || Infinity));
+    const worst = LEVELS.find((l) => levels.includes(l));
+    const hard = worst === "disaster" || worst === "high";
+    const incidents = levels.filter((l) => l === "disaster" || l === "high").length;
+    verdict.className = `verdict ${hard ? "crit" : n && worst !== "information" ? "warn" : "ok"}`;
+    $("vEyebrow").textContent = hard ? "Incident" : n && worst !== "information" ? "Degraded" : "Operational";
+    $("vTitle").textContent = hard ? `${incidents} incident${incidents > 1 ? "s" : ""} need${incidents > 1 ? "" : "s"} attention`
+      : n && worst !== "information" ? `Operational, ${n} warning${n > 1 ? "s" : ""}` : "All systems operational";
+    $("vSub").textContent = `${devs.length} switches · ${S.links.length} uplinks · oldest reading ${isFinite(oldest) ? ago(oldest) : "—"}${stale ? ` · ${stale} without fresh data` : ""}`;
+  }
+  const every = (s) => (s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`);
+  function renderSources() {
+    const p = S.polling || {};
+    const src = [
+      ["ok", "SNMPv3", p.interval ? every(p.interval) : "on"],
+      [p.ping ? "ok" : "off", "Ping", p.ping ? every(p.ping) : "off"],
+      ["off", "Service desk", "planned"],
+      ["off", "Zabbix", "planned"],
+    ];
+    $("sources").innerHTML = src.map(([c, k, v]) => `<li class="${c === "off" ? "off" : ""}" title="${v === "planned" ? "Read-only integration, not connected yet. No data is shown until it is." : `${k}: every ${v}`}"><span class="dot ${c === "ok" ? "up" : ""}"></span>${k}<em>${esc(v)}</em></li>`).join("");
   }
 
   function applyRole() {
     document.body.classList.toggle("viewer", !isAdmin());
-    $("userName").textContent = S.me.auth_enabled ? `${S.me.username} · ${S.me.role}` : (S.demo ? "demo (no login)" : "");
-    $("logoutBtn").hidden = !S.me.auth_enabled;
   }
-  $("logoutBtn").onclick = async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); location.href = "/login"; };
 
-  // ------------------------------------------------------------------ theme, compact, branding
-  let brandName = "NetMon";
-  if (window.NetMonBrand) window.NetMonBrand.then((b) => { brandName = b.name || "NetMon"; renderStats(); });
-  const paintTheme = () => {
-    const light = document.documentElement.dataset.theme === "light";
-    $("themeBtn").textContent = light ? "☀️" : "🌙";
-    $("themeBtn").title = light ? "Switch to dark" : "Switch to light";
-  };
-  $("themeBtn").onclick = () => {
-    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-    document.documentElement.dataset.theme = next;
-    store.set("netmon.theme", next);
-    COLORS = PALETTES[next];
-    network.setOptions({ nodes: { font: { color: COLORS.font, bold: { color: COLORS.bold } } } });
-    nodes.clear(); edges.clear(); needFit = true; renderTopology();
-    paintTheme();
-  };
-  const paintCompact = () => { $("compactBtn").classList.toggle("on", document.body.classList.contains("compact")); };
-  $("compactBtn").onclick = () => {
-    const on = !document.body.classList.contains("compact");
-    document.body.classList.toggle("compact", on);
-    store.set("netmon.compact", on ? "1" : "0");
-    paintCompact();
-    setTimeout(() => network.fit({ animation: false }), 250);
-  };
-  paintTheme(); paintCompact();
-  // keep the sticky alarm banner just under the header, whatever its height
-  new ResizeObserver(([e]) => document.documentElement.style.setProperty("--header-h", `${Math.ceil(e.target.getBoundingClientRect().height)}px`))
-    .observe(document.querySelector(".top"));
-
-  // ------------------------------------------------------------------ alarms
-  const sevIcon = (a) => a.severity === "warning" ? "🟠" : a.port ? "🔴" : "⛔";
+  // ------------------------------------------------------------------ theme, wall display, branding
+  if (window.NetMonBrand) window.NetMonBrand.then((b) => { brandName = b.name || "NetMon"; readColors(); renderStats(); network.redraw(); });
+  window.addEventListener("nm:theme", () => {
+    setTimeout(() => { readColors(); nodes.clear(); edges.clear(); needFit = true; renderTopology(); }, 30);
+  });
+  window.addEventListener("nm:wall", () => { needFit = true; setTimeout(() => network.fit({ animation: false }), 250); });
+  // bar tools (sound, demo failure) live in the shell's top bar
+  if (shell.slot()) shell.slot().prepend($("cmdTools"));
+  shell.switchSource = () => [...S.devices.values()].map((d) => ({ name: d.name, host: d.host, status: d.status }));
+  shell.openSwitch = (name) => { if (S.view !== "command") setView("command"); openDrawer(name); };
+  // ------------------------------------------------------------------ incidents
   function renderAlarms() {
-    const list = [...S.alarms.values()].sort((a, b) => (a.severity === b.severity ? b.raised_ts - a.raised_ts : a.severity === "critical" ? -1 : 1));
+    const rank = (a) => LEVELS.indexOf(levelOf(a));
+    const list = [...S.alarms.values()].sort((a, b) => (!!a.acked_by - !!b.acked_by) || rank(a) - rank(b) || b.raised_ts - a.raised_ts);
     const el = $("alarmList");
     if (!list.length) {
-      el.innerHTML = `<div class="empty"><span class="big">✅</span>No active alarms. Everything monitored is OK.</div>`;
+      el.innerHTML = `<div class="all-clear"><span class="ring">${I("check")}</span><b>No active incidents</b><span>Everything NetMon monitors is answering and within limits.</span></div>`;
     } else {
-      el.innerHTML = list.map((a) => `
-        <div class="alarm-item ${a.severity === "warning" ? "warning" : ""} ${a.acked_by ? "acked" : ""}" data-dev="${esc(a.device)}" data-port="${esc(a.port || "")}">
-          <div class="row1">
-            <div class="msg">${sevIcon(a)} ${esc(a.message)}</div>
-            <div class="dur" data-since="${a.raised_ts}">${fmtDur(Date.now() / 1000 - a.raised_ts)}</div>
-          </div>
-          <div class="meta">Since ${fmtTime(a.raised_ts)}${a._acking ? " · Acknowledging…" : a.acked_by ? ` · Acknowledged by <b>${esc(a.acked_by)}</b>` : ""}</div>
-          ${a.acked_by || !isAdmin() ? "" : `<div style="margin-top:8px"><button class="btn small danger" data-ack="${a.id}">Acknowledge</button></div>`}
-        </div>`).join("");
+      el.innerHTML = list.map((a) => {
+        const l = levelOf(a);
+        return `
+        <div class="inc ${a.acked_by ? "acked" : ""}" style="--c:var(--sev-${l})" data-dev="${esc(a.device)}" data-port="${esc(a.port || "")}" tabindex="0">
+          <div class="inc-top"><span class="sev ${l}">${LEVEL_LABEL[l]}</span><span class="inc-dev">${esc(a.device)}${a.port ? ` · ${esc(a.port)}` : ""}</span></div>
+          <div class="dur" data-since="${a.raised_ts}" title="Open for">${fmtDur(Date.now() / 1000 - a.raised_ts)}</div>
+          <div class="inc-msg">${esc(a.message)}</div>
+          <div class="inc-meta">Since ${fmtTime(a.raised_ts)}${a._acking ? " · acknowledging…" : a.acked_by ? ` · acknowledged by <b>${esc(a.acked_by)}</b>` : ""}</div>
+          ${a.acked_by || !isAdmin() ? "" : `<div class="inc-act"><button class="btn sm" data-ack="${a.id}">${I("check", "sm")}Acknowledge</button></div>`}
+        </div>`;
+      }).join("");
     }
     renderBanner();
   }
   $("alarmList").addEventListener("click", (e) => {
     const ack = e.target.closest("[data-ack]");
     if (ack) { e.stopPropagation(); doAck([+ack.dataset.ack], ack); return; }
-    const it = e.target.closest(".alarm-item");
+    const it = e.target.closest(".inc");
     if (it) openDrawer(it.dataset.dev, it.dataset.port || null);
   });
+  $("alarmList").addEventListener("keydown", (e) => { const it = e.target.closest(".inc"); if (it && e.key === "Enter") openDrawer(it.dataset.dev, it.dataset.port || null); });
   async function doAck(ids, btn) {
     // instant feedback: the server confirms through the websocket a moment later
     ids.forEach((id) => { const a = S.alarms.get(id); if (a && !a.acked_by) S.alarms.set(id, { ...a, acked_by: "…", _acking: true }); });
@@ -349,7 +473,7 @@
     const un = [...S.alarms.values()].filter((a) => !a.acked_by && a.severity === "critical").sort((a, b) => b.raised_ts - a.raised_ts);
     $("banner").hidden = !un.length;
     if (un.length) {
-      $("bannerText").textContent = `${un[0].message}${un.length > 1 ? `   ·   +${un.length - 1} more unacknowledged` : ""}`;
+      $("bannerText").textContent = `${un[0].message}${un.length > 1 ? `   ·   +${un.length - 1} more` : ""}`;
       $("bannerAck").textContent = un.length > 1 ? "Acknowledge all" : "Acknowledge";
       $("bannerAck").disabled = false;
       $("bannerAck").onclick = (e) => doAck(un.map((a) => a.id), e.currentTarget);
@@ -358,12 +482,15 @@
   setInterval(() => {
     document.querySelectorAll(".dur[data-since]").forEach((el) => { el.textContent = fmtDur(Date.now() / 1000 - +el.dataset.since); });
   }, 1000);
-
   // ------------------------------------------------------------------ sound
   let audio = null;
   let soundOn = store.get("netmon.sound", "0") === "1";
   const soundBtn = $("soundBtn");
-  const paintSound = () => { soundBtn.textContent = soundOn ? "🔔 Sound on" : "🔇 Sound off"; };
+  const paintSound = () => {
+    soundBtn.innerHTML = I(soundOn ? "bell" : "belloff");
+    soundBtn.classList.toggle("on", soundOn);
+    soundBtn.title = soundOn ? "Alarm sound is on" : "Alarm sound is off";
+  };
   paintSound();
   soundBtn.onclick = () => { soundOn = !soundOn; store.set("netmon.sound", soundOn ? "1" : "0"); paintSound(); if (soundOn) { ensureAudio(); beep(); } };
   function ensureAudio() {
@@ -389,73 +516,85 @@
   document.addEventListener("click", () => { if (soundOn) ensureAudio(); }, { once: true });
   setInterval(() => { if ([...S.alarms.values()].some((a) => !a.acked_by && a.severity === "critical")) beep(); }, 20000);
 
-  // ------------------------------------------------------------------ events
+  // ------------------------------------------------------------------ activity
   let newEventIds = new Set();
   function renderEvents() {
     const q = $("eventFilter").value.trim().toLowerCase();
     const list = S.events.filter((e) => !q || `${e.device} ${e.port} ${e.message}`.toLowerCase().includes(q)).slice(0, 300);
     $("eventList").innerHTML = list.length ? list.map((e) => `
-      <div class="ev ${e.severity} ${newEventIds.has(e.id) ? "new" : ""}">
-        <div class="t">${fmtTime(e.ts)}</div>
-        <div class="m"><b>${esc(e.device || "")}</b> ${esc(e.message)}</div>
-      </div>`).join("") : `<div class="empty">No events.</div>`;
+      <div class="ev ${esc(e.severity)} ${newEventIds.has(e.id) ? "new" : ""}">
+        <div class="t">${fmtTime(e.ts)}</div><i class="k"></i>
+        <div class="m"><b>${esc(e.device || "")}</b>${esc(e.message)}</div>
+      </div>`).join("") : `<div class="empty">No events${q ? " match" : " yet"}.</div>`;
     newEventIds = new Set();
   }
   $("eventFilter").addEventListener("input", renderEvents);
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    document.querySelectorAll(".tab").forEach((x) => { x.classList.toggle("active", x === t); x.setAttribute("aria-selected", x === t); });
     $("tab-alarms").hidden = t.dataset.tab !== "alarms";
     $("tab-events").hidden = t.dataset.tab !== "events";
   }));
 
-  // ------------------------------------------------------------------ switch cards
+  // ------------------------------------------------------------------ fleet matrix
+  let fleetFilter = store.get("netmon.fleet", "all");
+  const stateLine = (d) => {
+    if (d.status === "down") return { cls: "bad", t: d.blocked_by ? `Unreachable behind ${d.blocked_by}` : d.error_kind === "auth" ? "SNMP login rejected" : d.error_kind === "snmp" ? "SNMP not answering (ping OK)" : d.ping ? "Down: no ping, no SNMP" : "Unreachable" };
+    if (d.stale) return { cls: "warn", t: `No fresh reading for ${fmtDur(Date.now() / 1000 - d.last_verified)}` };
+    if (d.status === "unknown") return { cls: "", t: "Waiting for first poll" };
+    return { cls: "", t: `${d.ports_up}/${d.ports_total} ports up` };
+  };
   function renderFloors() {
     const q = $("swFilter").value.trim().toLowerCase();
     const akeys = alarmKeys();
-    const devs = [...S.devices.values()].filter((d) => !q || `${d.name} ${d.host}`.toLowerCase().includes(q) ||
-      d.ports.some((p) => `${p.name} ${p.alias} ${patchText(p)}`.toLowerCase().includes(q)));
+    const all = [...S.devices.values()];
+    const devs = all.filter((d) => (!q || `${d.name} ${d.host}`.toLowerCase().includes(q) ||
+      d.ports.some((p) => `${p.name} ${p.alias} ${patchText(p)}`.toLowerCase().includes(q)))
+      && (fleetFilter !== "issues" || d.status !== "up" || d.stale || [...S.alarms.values()].some((a) => a.device === d.name)));
+    $("fleetCount").textContent = `${devs.length} of ${all.length} switches`;
     const groups = new Map();
     for (const d of devs) {
-      const k = d.role === "core" ? "Core / Server room" : d.role === "distribution" ? "Distribution" : `Floor ${d.floor}`;
+      const k = d.role === "core" ? "Core · server room" : d.role === "distribution" ? "Distribution" : `Floor ${d.floor}`;
       const order = d.role === "core" ? -2 : d.role === "distribution" ? -1 : d.floor;
       if (!groups.has(k)) groups.set(k, { order, list: [] });
       groups.get(k).list.push(d);
     }
-    $("floors").innerHTML = [...groups.entries()].sort((a, b) => a[1].order - b[1].order).map(([k, g]) => `
-      <div class="floor">
-        <div class="floor-title">${esc(k)}</div>
-        <div class="sw-grid">
-          ${g.list.sort((a, b) => a.name.localeCompare(b.name)).map((d) => {
-            const al = [...S.alarms.values()].filter((a) => a.device === d.name).length;
-            const ports = d.ports.filter(physical);
-            const h = healthSummary(d);
-            return `
-            <div class="sw ${d.status}" data-dev="${esc(d.name)}" tabindex="0">
-              <div class="sw-head"><span class="sw-name">${esc(d.name)}</span><span class="sw-ip">${esc(d.host)}</span></div>
-              <div class="sw-meta">
-                <span>${d.status === "down" ? (d.blocked_by ? `🔗 UNREACHABLE: ${esc(d.blocked_by)}` : d.error_kind === "auth" ? "⛔ SNMP LOGIN REJECTED" : d.error_kind === "snmp" ? "⚠ SNMP NOT ANSWERING (ping OK)" : d.ping ? "⛔ DOWN (no ping, no SNMP)" : "⛔ UNREACHABLE") : d.stale ? `⚠ no fresh reading for ${fmtDur(Date.now() / 1000 - d.last_verified)}` : d.status === "unknown" ? "⏳ waiting for first poll" : `${d.ports_up}/${d.ports_total} ports up`}</span>
-                ${d.pending ? `<span title="Change seen, waiting for SNMP to confirm it">⏳ confirming ${d.pending}</span>` : ""}
-                ${al ? `<span style="color:var(--down)">${al} alarm${al > 1 ? "s" : ""}</span>` : ""}
-                ${d.uptime ? `<span>up ${fmtDur(d.uptime)}</span>` : ""}
-                ${model(d) ? `<span>${esc(model(d))}</span>` : ""}
-              </div>
-              ${h.cpu != null ? `<div class="sw-health">
-                <span class="${h.cpu >= (S.thresholds.cpu_percent || 90) ? "hot" : ""}">CPU ${Math.round(h.cpu)}%</span>
-                ${h.temp != null ? `<span class="${h.tempState !== "ok" ? "hot" : ""}">${h.temp}°C</span>` : ""}
-                ${h.fanState !== "ok" ? `<span class="hot">Fan!</span>` : ""}
-                ${h.psuState !== "ok" ? `<span class="hot">PSU!</span>` : ""}
-                ${h.poe ? `<span class="${100 * h.poe.used_w / h.poe.budget_w >= (S.thresholds.poe_budget_percent || 90) ? "hot" : ""}">PoE ${Math.round(h.poe.used_w)}/${Math.round(h.poe.budget_w)} W</span>` : ""}
-              </div>` : ""}
-              <div class="mini">${ports.map((p) => `<i class="${portClass(d, p, akeys)}"></i>`).join("")}</div>
-            </div>`;
-          }).join("")}
-        </div>
-      </div>`).join("") || `<div class="empty">No switches match.</div>`;
+    const t = S.thresholds;
+    $("floors").innerHTML = [...groups.entries()].sort((a, b) => a[1].order - b[1].order).map(([k, g]) => {
+      const up = g.list.filter((d) => d.status === "up" || d.status === "warning").length;
+      return `
+      <div class="fl-floor">${esc(k)}<em>${up}/${g.list.length} up</em></div>
+      ${g.list.sort((a, b) => a.name.localeCompare(b.name)).map((d) => {
+        const al = [...S.alarms.values()].filter((a) => a.device === d.name).length;
+        const ports = d.ports.filter(physical);
+        const h = healthSummary(d);
+        const st = stateLine(d);
+        const extra = [d.pending ? `confirming ${d.pending} change${d.pending > 1 ? "s" : ""}` : "", al ? `${al} alarm${al > 1 ? "s" : ""}` : "",
+          h.fanState !== "ok" && h.fans ? "fan" : "", h.psuState !== "ok" && h.psus ? "power supply" : "", model(d)].filter(Boolean);
+        const poePct = h.poe && h.poe.budget_w ? 100 * h.poe.used_w / h.poe.budget_w : null;
+        return `
+        <div class="fl-row ${d.status}" data-dev="${esc(d.name)}" tabindex="0" role="button" aria-label="${esc(d.name)}: ${esc(st.t)}">
+          <div class="fl-name"><span class="sdot ${d.stale ? "unknown" : d.status}"></span><span class="names"><b>${esc(d.name)}</b><span>${esc(d.host)}</span></span></div>
+          <div class="fl-state"><span class="s ${st.cls === "bad" ? "bad" : st.cls === "warn" ? "stale" : ""}">${esc(st.t)}</span><span class="x ${al || h.fanState !== "ok" || h.psuState !== "ok" ? "hot" : ""}">${esc(extra.join(" · ") || " ")}</span></div>
+          <div class="mini" title="${ports.length} ports">${ports.map((p) => `<i class="${portClass(d, p, akeys)}"></i>`).join("")}</div>
+          <div class="fl-metric">${h.cpu != null ? meter(h.cpu, t.cpu_percent || 90) : "—"}</div>
+          <div class="fl-metric ${h.temp != null && h.tempState !== "ok" ? "hot" : ""}">${h.temp != null ? `${h.temp}°C` : "—"}</div>
+          <div class="fl-metric">${poePct != null ? meter(poePct, t.poe_budget_percent || 90, `${Math.round(h.poe.used_w)}W`) : "—"}</div>
+          <div class="fl-metric muted">${d.uptime ? fmtDur(d.uptime) : "—"}</div>
+        </div>`;
+      }).join("")}`;
+    }).join("") || `<div class="fl-empty">No switches match.</div>`;
   }
+  const meter = (pct, limit, label) => `<span class="meter"><span class="track"><i style="width:${Math.min(100, Math.max(0, pct)).toFixed(0)}%" class="${pct >= limit ? "hot" : pct >= limit * 0.8 ? "warm" : ""}"></i></span><span class="val">${label || Math.round(pct) + "%"}</span></span>`;
   $("swFilter").addEventListener("input", renderFloors);
-  $("floors").addEventListener("click", (e) => { const c = e.target.closest(".sw"); if (c) openDrawer(c.dataset.dev); });
-  $("floors").addEventListener("keydown", (e) => { const c = e.target.closest(".sw"); if (c && e.key === "Enter") openDrawer(c.dataset.dev); });
-
+  $("fleetSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.f === fleetFilter));
+  $("fleetSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    fleetFilter = b.dataset.f; store.set("netmon.fleet", fleetFilter);
+    $("fleetSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    renderFloors();
+  });
+  $("floors").addEventListener("click", (e) => { const c = e.target.closest(".fl-row"); if (c) openDrawer(c.dataset.dev); });
+  $("floors").addEventListener("keydown", (e) => { const c = e.target.closest(".fl-row"); if (c && e.key === "Enter") openDrawer(c.dataset.dev); });
   // ------------------------------------------------------------------ drawer
   function openDrawer(name, port = null) {
     if (!name.startsWith("panel:") && !S.devices.has(name)) return;
@@ -464,10 +603,18 @@
     $("pFilter").value = "";
     $("drawer").hidden = false;
     $("chartBox").hidden = true;
+    if (!name.startsWith("panel:")) {
+      $("dProblems").href = `/problems?device=${encodeURIComponent(name)}`;
+      $("dLatest").href = `/latest?device=${encodeURIComponent(name)}`;
+    }
+    $("dProblems").hidden = $("dLatest").hidden = name.startsWith("panel:");
     renderDrawer(true);
     if (port && !name.startsWith("panel:")) { $("pvEvents").innerHTML = ""; loadChart(); loadPortEvents(); }
   }
-  function closeDrawer() { S.openDev = null; $("drawer").hidden = true; }
+  function closeDrawer() {
+    S.openDev = null; $("drawer").hidden = true; tip.hidden = true;
+    if (/^#switch=/.test(location.hash)) history.replaceState(null, "", location.pathname);
+  }
   $("drawer").addEventListener("click", (e) => { if (e.target.closest("[data-close]")) closeDrawer(); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
@@ -475,9 +622,10 @@
   });
   $("dPoll").onclick = async () => {
     if (!S.openDev || S.openDev.startsWith("panel:")) return;
-    $("dPoll").textContent = "↻ Polling…";
+    const lbl = $("dPoll").querySelector("span");
+    $("dPoll").disabled = true; lbl.textContent = "Polling…";
     await api(`/api/devices/${encodeURIComponent(S.openDev)}/poll`, { method: "POST" }).catch(() => {});
-    setTimeout(() => { $("dPoll").textContent = "↻ Poll now"; }, 1500);
+    setTimeout(() => { $("dPoll").disabled = false; lbl.textContent = "Poll now"; }, 1500);
   };
   $("pFilter").addEventListener("input", () => renderDrawer());
   $("pSeg").addEventListener("click", (e) => {
@@ -495,7 +643,7 @@
     const akeys = alarmKeys(), lp = linkPortSet();
     $("dStatus").className = `sdot ${d.status}`;
     $("dName").textContent = d.name;
-    $("dSub").textContent = [d.sysname, d.sysdescr].filter(Boolean).join(" · ") || "Waiting for first poll…";
+    $("dSub").textContent = [d.host, model(d), d.role === "core" ? "Core" : d.role === "distribution" ? "Distribution" : `Floor ${d.floor}`, d.sysdescr && d.sysdescr.split(",")[0]].filter(Boolean).join("  ·  ") || "Waiting for first poll…";
     $("dPoll").hidden = !isAdmin();
     const focus = S.selPort ? d.ports.find((p) => p.name === S.selPort) : null;
     // a selected port gets its own view: only that port, no table of every port
@@ -503,7 +651,7 @@
     $("portView").hidden = !focus; $("pvEvents").hidden = !focus;
     if (focus) renderPortView(d, focus, alarmKeys());
     const h = healthSummary(d);
-    const chip = (k, v, cls = "") => `<span class="chip ${cls}"><b>${k}</b>${esc(v)}</span>`;
+    const chip = (k, v, cls = "") => `<div class="vital ${cls}" title="${esc(k)}: ${esc(v)}"><span>${k}</span><b>${esc(v)}</b></div>`;
     const stTxt = { ok: "OK", warn: "WARNING", bad: "FAILED", na: "—" };
     $("dInfo").innerHTML = [
       chip("IP", d.host), chip("Floor", d.role === "core" ? "Core" : d.floor),
@@ -519,7 +667,7 @@
       chip("Verified", ago(d.last_verified), d.stale ? "err" : ""),
       chip("Full refresh", ago(d.last_poll)),
       d.pending ? chip("Confirming", `${d.pending} port change${d.pending > 1 ? "s" : ""}`) : "",
-      d.last_error ? chip("Error", d.last_error, "err") : "",
+      d.last_error ? chip("Error", d.last_error, "err wide") : "",
     ].join("");
 
     const groups = new Map();
@@ -531,8 +679,8 @@
     }
     $("dFace").innerHTML = [...groups.entries()].map(([k, list]) => {
       const sfp = /^(Te|Twe|Fo|Hu|Tw)/.test(k);
-      return `<span class="fp-label">${esc(k)}</span><div class="fp-group ${list.length <= 4 ? "single" : ""}">${list.map(({ p, n }) =>
-        `<div class="fp ${portClass(d, p, akeys)} ${sfp ? "sfp" : ""} ${p.poe_w ? "poe" : ""} ${S.selPort === p.name ? "sel" : ""}" data-port="${esc(p.name)}">${n}</div>`).join("")}</div>`;
+      return `<div class="fp-unit"><span class="fp-label">${esc(k)}</span><div class="fp-group ${list.length <= 4 ? "single" : ""}">${list.map(({ p, n }) =>
+        `<div class="fp ${portClass(d, p, akeys)} ${sfp ? "sfp" : ""} ${p.poe_w ? "poe" : ""} ${S.selPort === p.name ? "sel" : ""}" data-port="${esc(p.name)}">${n}</div>`).join("")}</div></div>`;
     }).join("");
 
     $("pHead").innerHTML = `<tr><th>Port</th><th>Description</th><th>Status</th><th>VLAN</th><th>Speed</th>
@@ -556,7 +704,7 @@
       const warn = S.alarms.size && [...S.alarms.values()].some((a) => a.key.startsWith(`${d.name}|${p.name}|`));
       const hot = p.util != null && p.util >= (S.thresholds.utilization_percent || 80);
       return `<tr class="${c === "alarm" ? "alarm" : warn ? "warnrow" : ""} ${S.selPort === p.name ? "sel" : ""}" data-port="${esc(p.name)}">
-        <td class="mono"><b>${esc(p.name)}</b>${lp.has(`${d.name}|${p.name}`) ? `<span class="tag">UPLINK</span>` : ""}</td>
+        <td class="mono nowrap"><b>${esc(p.name)}</b>${lp.has(`${d.name}|${p.name}`) ? `<span class="tag accent">UPLINK</span>` : ""}</td>
         <td class="desc">${p.alias ? esc(p.alias) : `<span class="muted">—</span>`}</td>
         <td><span class="pill ${c}">${pill}</span></td>
         <td class="mono">${p.trunk ? "trunk" : p.vlan ?? "—"}</td>
@@ -614,7 +762,7 @@
     const ev = await api(`/api/events?device=${encodeURIComponent(d.name)}&port=${encodeURIComponent(port)}&limit=50`).catch(() => []);
     if (S.selPort !== port) return;
     $("pvEvents").innerHTML = `<h3>History of ${esc(port)}</h3>` + (ev.length
-      ? `<table class="grid"><tbody>${ev.map((e) => `<tr><td class="muted nowrap">${fmtTime(e.ts)}</td><td><span class="pill ${e.severity === "critical" ? "alarm" : e.severity === "warning" ? "warnp" : "up"}">${esc(e.severity)}</span></td><td>${esc(e.message)}</td></tr>`).join("")}</tbody></table>`
+      ? `<table class="data"><tbody>${ev.map((e) => `<tr><td class="muted nowrap">${fmtTime(e.ts)}</td><td><span class="pill ${e.severity === "critical" ? "alarm" : e.severity === "warning" ? "warnp" : "up"}">${esc(e.severity)}</span></td><td>${esc(e.message)}</td></tr>`).join("")}</tbody></table>`
       : `<div class="empty">No events for this port yet.</div>`);
   }
   const backToPorts = () => {
@@ -637,7 +785,7 @@
     $("pTools").hidden = true;
     $("chartBox").hidden = true;
     const used = pnl.entries.filter((e) => e.switch).length;
-    $("dInfo").innerHTML = `<span class="chip"><b>Floor</b>${esc(pnl.floor ?? "—")}</span><span class="chip"><b>Ports</b>${pnl.ports_total}</span><span class="chip"><b>Cabled</b>${used}</span>`;
+    $("dInfo").innerHTML = `<div class="vital"><span>Floor</span><b>${esc(pnl.floor ?? "—")}</b></div><div class="vital"><span>Ports</span><b>${pnl.ports_total}</b></div><div class="vital"><span>Cabled</span><b>${used}</b></div>`;
     const byPort = new Map(pnl.entries.map((e) => [e.panel_port, e]));
     let cells = "";
     for (let i = 1; i <= pnl.ports_total; i++) {
@@ -646,7 +794,7 @@
       if (e) { const [d, p] = swPort(e); cls = d && p ? portClass(d, p, akeys) : "down"; }
       cells += `<div class="fp ${cls} ${S.selPort === String(i) ? "sel" : ""}" data-pp="${i}">${i}</div>`;
     }
-    $("dFace").innerHTML = `<span class="fp-label">${esc(pnl.name)}</span><div class="fp-group panel-group">${cells}</div>`;
+    $("dFace").innerHTML = `<div class="fp-unit"><span class="fp-label">${esc(pnl.name)}</span><div class="fp-group panel-group">${cells}</div></div>`;
     $("pHead").innerHTML = `<tr><th>Panel port</th><th>Location</th><th>Switch</th><th>Switch port</th><th>Description</th><th>Status</th><th>VLAN</th></tr>`;
     $("pBody").innerHTML = pnl.entries.map((e) => {
       const [d, p] = swPort(e);
@@ -749,7 +897,8 @@
         : range === "week" ? d.toLocaleDateString([], { weekday: "short", day: "numeric" }) : d.toLocaleDateString([], { month: "short", day: "numeric" }); };
     for (let k = 0; k <= 5; k++) { const t = t0 + (t1 - t0) * k / 5; grid += `<text x="${x(t)}" y="${H - 6}" class="xl" text-anchor="${k === 0 ? "start" : k === 5 ? "end" : "middle"}">${fmtX(t)}</text>`; }
     const capLine = speedMbps && speedMbps * 1e6 <= ymax ? `<line x1="${L}" x2="${W - R}" y1="${y(speedMbps * 1e6)}" y2="${y(speedMbps * 1e6)}" class="cap"/>` : "";
-    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Traffic graph">
+    el.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Traffic graph">
+      <defs><linearGradient id="gIn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--series-in);stop-opacity:.28"/><stop offset="1" style="stop-color:var(--series-in);stop-opacity:0"/></linearGradient></defs>
       ${grid}${capLine}
       <path d="${area(1)}" class="a-in"/><path d="${path(1)}" class="l-in"/>
       <path d="${path(2)}" class="l-out"/>
@@ -768,17 +917,27 @@
   }
 
   // ------------------------------------------------------------------ views
+  // views are hash routes: /#finder, /#health, /#compliance, /#finder=<query>, /#switch=<name>
+  const VIEWS = ["command", "finder", "health", "compliance"];
   function setView(v) {
+    if (!VIEWS.includes(v)) v = "command";
     S.view = v;
-    document.querySelectorAll(".vtab[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+    shell.setPage(v);
     document.querySelectorAll(".view").forEach((el) => { el.hidden = el.id !== `view-${v}`; });
-    if (v === "overview") { needFit = true; renderTopology(); }
-    if (v === "finder") { loadNew(); $("finderQ").focus(); }
+    if (v === "command") { needFit = true; renderTopology(); renderFloors(); }
+    if (v === "finder") { loadNew(); if (!$("finderQ").value) $("finderQ").focus(); }
     if (v === "health") renderHealth();
     if (v === "compliance") loadCompliance();
-    store.set("netmon.view", v);
+    window.scrollTo(0, 0);
   }
-  document.querySelectorAll(".vtab[data-view]").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+  function route() {
+    const h = decodeURIComponent(location.hash.slice(1));
+    const [k, arg] = h.includes("=") ? [h.slice(0, h.indexOf("=")), h.slice(h.indexOf("=") + 1)] : [h, ""];
+    if (k === "switch") { if (S.view !== "command") setView("command"); if (S.devices.has(arg)) openDrawer(arg); else S.pendingOpen = arg; return; }
+    setView(k || "command");
+    if (k === "finder" && arg) { $("finderQ").value = arg; $("finderForm").requestSubmit(); }
+  }
+  window.addEventListener("hashchange", route);
 
   // finder
   const macRow = (r) => `<tr data-dev="${esc(r.device)}" data-port="${esc(r.port)}">
@@ -786,7 +945,7 @@
       <td><b>${esc(r.device)}</b></td><td class="mono">${esc(r.port)}</td><td class="mono">${r.vlan ?? "—"}</td>
       <td>${esc(r.description || "—")}</td>
       <td>${r.patch ? `${esc(r.patch.panel)}/${r.patch.panel_port} <span class="muted">${esc(r.patch.location || "")}</span>` : "—"}</td>
-      <td><span class="pill ${r.port_status === "up" ? "up" : "down"}">${esc(r.port_status)}</span></td>
+      <td><span class="pill ${r.port_status === "up" ? "up" : "down"}">${esc(r.port_status === "up" ? "Up" : r.port_status === "down" ? "Down" : r.port_status)}</span></td>
       <td class="muted">${r.last_seen ? ago(r.last_seen) : "—"}</td></tr>`;
   const macHead = `<thead><tr><th>MAC</th><th>IP</th><th>Switch</th><th>Port</th><th>VLAN</th><th>Description</th><th>Patch / location</th><th>Port</th><th>Last seen</th></tr></thead>`;
   $("finderForm").addEventListener("submit", async (e) => {
@@ -823,22 +982,33 @@
   function renderHealth() {
     if (S.view !== "health") return;
     const t = S.thresholds;
-    const bar = (pct, limit) => pct == null ? "—" : `<div class="bar"><i style="width:${Math.min(100, pct)}%" class="${pct >= limit ? "hot" : pct >= limit * 0.8 ? "warm" : ""}"></i></div><span class="num">${Math.round(pct)}%</span>`;
-    const st = { ok: `<span class="pill up">OK</span>`, warn: `<span class="pill warnp">WARNING</span>`, bad: `<span class="pill alarm">FAILED</span>`, na: "—" };
+    const bar = (pct, limit) => pct == null ? `<span class="muted">—</span>` : meter(pct, limit);
+    const st = { ok: `<span class="pill up">OK</span>`, warn: `<span class="pill warnp">Warning</span>`, bad: `<span class="pill alarm">Failed</span>`, na: `<span class="muted">—</span>` };
     const devs = [...S.devices.values()].sort((a, b) => (a.role === b.role ? a.floor - b.floor || a.name.localeCompare(b.name) : a.role === "core" ? -1 : 1));
-    $("healthTable").innerHTML = `<thead><tr><th>Switch</th><th>Status</th><th>CPU</th><th>Memory</th><th>Temperature</th><th>Fans</th><th>Power</th><th>PoE</th><th>Uptime</th></tr></thead><tbody>` +
+    $("healthTable").innerHTML = `<thead><tr><th>Switch</th><th>CPU</th><th>Memory</th><th>Temperature</th><th>Fans</th><th>Power</th><th>PoE</th><th>Uptime</th></tr></thead><tbody>` +
       devs.map((d) => {
         const h = healthSummary(d);
         const poePct = h.poe && h.poe.budget_w ? 100 * h.poe.used_w / h.poe.budget_w : null;
-        return `<tr data-dev="${esc(d.name)}"><td><b>${esc(d.name)}</b><div class="muted small">${esc(d.host)}</div></td>
-          <td>${healthDot(d, h, t)}</td>
+        return `<tr data-dev="${esc(d.name)}"><td><span class="hstate">${healthDot(d, h, t)}<span><b>${esc(d.name)}</b><div class="muted small mono">${esc(d.host)}</div></span></span></td>
           <td class="barcell">${bar(h.cpu, t.cpu_percent || 90)}</td>
           <td class="barcell">${bar(h.mem, t.memory_percent || 90)}</td>
-          <td>${h.temp != null ? `${h.temp}°C ` : ""}${h.temp != null ? st[h.tempState] : "—"}</td>
-          <td>${h.fans ? st[h.fanState] : "—"}</td><td>${h.psus ? st[h.psuState] : "—"}</td>
-          <td class="barcell">${h.poe ? `${bar(poePct, t.poe_budget_percent || 90)}<div class="muted small">${Math.round(h.poe.used_w)} / ${Math.round(h.poe.budget_w)} W</div>` : "—"}</td>
-          <td class="muted">${d.uptime ? fmtDur(d.uptime) : "—"}</td></tr>`;
+          <td class="nowrap">${h.temp != null ? `<span class="mono">${h.temp}°C</span>&nbsp; ${st[h.tempState]}` : `<span class="muted">—</span>`}</td>
+          <td>${h.fans ? st[h.fanState] : st.na}</td><td>${h.psus ? st[h.psuState] : st.na}</td>
+          <td class="barcell">${h.poe ? `${bar(poePct, t.poe_budget_percent || 90)}<div class="muted small mono">${Math.round(h.poe.used_w)} / ${Math.round(h.poe.budget_w)} W</div>` : st.na}</td>
+          <td class="muted mono">${d.uptime ? fmtDur(d.uptime) : "—"}</td></tr>`;
       }).join("") + "</tbody>";
+    const hs = devs.map((d) => ({ d, h: healthSummary(d) }));
+    const read = hs.filter(({ d }) => d.last_poll);
+    const avg = (k) => { const v = read.map(({ h }) => h[k]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const hw = read.filter(({ h }) => [h.tempState, h.fans ? h.fanState : "ok", h.psus ? h.psuState : "ok"].includes("bad")).length;
+    const hot = read.filter(({ h }) => h.tempState === "warn" || h.tempState === "bad").length;
+    const poe = read.reduce((a, { h }) => (h.poe ? [a[0] + h.poe.used_w, a[1] + h.poe.budget_w] : a), [0, 0]);
+    const cell = (k, v, cls = "") => `<div><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`;
+    $("healthSum").innerHTML = cell("Switches read", `${read.length}/${devs.length}`) +
+      cell("Average CPU", avg("cpu") == null ? "—" : `${Math.round(avg("cpu"))}%`, avg("cpu") >= (t.cpu_percent || 90) ? "bad" : "") +
+      cell("Average memory", avg("mem") == null ? "—" : `${Math.round(avg("mem"))}%`) +
+      cell("Hardware failures", hw, hw ? "bad" : "") + cell("Temperature warnings", hot, hot ? "warn" : "") +
+      cell("PoE in use", poe[1] ? `${Math.round(poe[0])} / ${Math.round(poe[1])} W` : "—");
     $("healthNote").textContent = `Warnings at CPU ${t.cpu_percent}% · memory ${t.memory_percent}% · PoE ${t.poe_budget_percent}% of budget`;
   }
   $("healthTable").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-dev]"); if (tr) openDrawer(tr.dataset.dev); });
@@ -847,14 +1017,14 @@
   let compOpen = new Set();
   async function loadCompliance() {
     const rows = await api("/api/compliance").catch(() => []);
-    const icon = { pass: "✅", warn: "🟠", fail: "❌", unknown: "➖" };
+    const icon = { pass: `<i class="ck pass"></i>`, warn: `<i class="ck warn"></i>`, fail: `<i class="ck fail"></i>`, unknown: `<i class="ck"></i>` };
     const word = { pass: "Pass", warn: "Warning", fail: "Failed", unknown: "Not checked" };
     const ic = (c) => `<span class="cico" title="${esc(c.title)}: ${word[c.status]}${c.detail ? " – " + esc(c.detail) : ""}">${icon[c.status]}</span>`;
     $("compLegend").innerHTML = Object.keys(icon).map((k) => `<span>${icon[k]} ${word[k]}</span>`).join("") + `<span class="muted">Hover an icon for the check name</span>`;
     $("compTable").innerHTML = `<thead><tr><th>Switch</th><th class="num">Score</th><th class="num">Failed</th><th class="num">Warnings</th><th>Checks</th></tr></thead><tbody>` +
       rows.map((r) => `<tr class="comp-row" data-dev="${esc(r.device)}"><td><b>${esc(r.device)}</b> <span class="muted small">${esc(r.host)}</span></td>
-        <td class="num"><span class="score ${r.score == null ? "" : r.score >= 90 ? "good" : r.score >= 70 ? "mid" : "bad"}">${r.score == null ? "—" : r.score + "%"}</span></td>
-        <td class="num">${r.fails || ""}</td><td class="num">${r.warns || ""}</td>
+        <td class="num"><span class="score ${r.score == null ? "" : r.score >= 90 ? "good" : r.score >= 70 ? "mid" : "bad"}">${r.score == null ? "—" : r.score + "%"}${r.score == null ? "" : `<span class="score-bar"><i style="width:${r.score}%"></i></span>`}</span></td>
+        <td class="num ${r.fails ? "bad" : "muted"}">${r.fails || "0"}</td><td class="num ${r.warns ? "stale" : "muted"}">${r.warns || "0"}</td>
         <td class="cicons">${r.checks.map(ic).join("")}</td></tr>
         <tr class="comp-detail" ${compOpen.has(r.device) ? "" : "hidden"}><td colspan="5"><ul class="checks">${r.checks.map((c) =>
           `<li class="${c.status}"><span title="${word[c.status]}">${icon[c.status]}</span><b>${esc(c.title)}</b><span class="muted">${esc(c.detail)}</span></li>`).join("")}</ul></td></tr>`).join("") + "</tbody>";
@@ -874,7 +1044,7 @@
     pending = setTimeout(() => {
       pending = null;
       renderStats(); renderAlarms(); renderEvents();
-      if (S.view === "overview") { renderTopology(); renderFloors(); }
+      if (S.view === "command") { renderTopology(); renderFloors(); }
       if (S.view === "health") renderHealth();
       if (S.openDev) renderDrawer();
     }, 150);
@@ -885,10 +1055,10 @@
   function connect() {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${proto}://${location.host}/ws`);
-    ws.onopen = () => { retry = 1000; $("conn").className = "conn ok"; $("connText").textContent = "Live"; };
+    ws.onopen = () => { retry = 1000; shell.setConn("ok", "Live"); };
     ws.onclose = (ev) => {
       if (ev.code === 4401) { location.href = "/login"; return; }
-      $("conn").className = "conn bad"; $("connText").textContent = "Disconnected – retrying…";
+      shell.setConn("bad", "Reconnecting…");
       setTimeout(connect, retry); retry = Math.min(retry * 2, 10000);
     };
     ws.onmessage = (m) => handle(JSON.parse(m.data));
@@ -900,8 +1070,10 @@
         S.devices = new Map(d.devices.map((x) => [x.name, x]));
         S.links = d.links; S.alarms = new Map(d.alarms.map((a) => [a.id, a]));
         S.events = d.events; S.demo = d.demo; S.panels = d.panels || []; S.thresholds = d.thresholds || {};
+        S.polling = d.polling || {};
         S.loaded = true;
         applyRole();
+        if (S.pendingOpen && S.devices.has(S.pendingOpen)) { const n = S.pendingOpen; S.pendingOpen = null; setTimeout(() => openDrawer(n), 200); }
         break;
       case "device": S.devices.set(d.name, d); break;
       case "links": S.links = d; break;
@@ -918,6 +1090,5 @@
 
   api("/api/me").then((me) => { S.me = me; applyRole(); }).catch(() => {});
   connect();
-  const startView = store.get("netmon.view", "overview");
-  if (startView !== "overview" && $(`view-${startView}`)) setView(startView);
+  route();
 })();

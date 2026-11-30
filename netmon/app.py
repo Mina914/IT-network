@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import socket
 import time
 from contextlib import asynccontextmanager
@@ -27,9 +28,11 @@ from .patchpanels import PatchPanels
 log = logging.getLogger("netmon")
 STATIC = Path(__file__).parent / "static"
 
-# Pages and files reachable without logging in (the login page itself).
+# Pages and files reachable without logging in (the login page itself, its styles and the
+# bundled fonts under /static/fonts/, which hold no data).
 PUBLIC = {"/login", "/api/login", "/api/auth/status", "/api/branding", "/brand/logo",
-          "/static/login.js", "/static/login.css", "/static/brand.js"}
+          "/static/login.js", "/static/login.css", "/static/ui.css", "/static/brand.js"}
+PUBLIC_FONT = re.compile(r"/static/fonts/[A-Za-z0-9_-]+\.woff2")
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
                                "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
@@ -337,7 +340,7 @@ def create_app(cfg: Config) -> FastAPI:
         user = None
         if cfg.auth.enabled:
             user = auth.session(request.cookies.get(COOKIE))
-            if user is None and path not in PUBLIC:
+            if user is None and path not in PUBLIC and not PUBLIC_FONT.fullmatch(path):
                 resp = (JSONResponse({"detail": "login required"}, 401) if path.startswith("/api/")
                         else RedirectResponse("/login", 303))
                 resp.headers.update(SECURITY_HEADERS)

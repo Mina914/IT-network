@@ -1,40 +1,44 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>NetMon · Problems</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23eceef1'/><g fill='none' stroke='%2308090b' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
+<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ui.css">
 <link rel="stylesheet" href="/static/ops.css">
 <script src="/static/brand.js"></script>
 </head>
 <body data-page="problems">
-<header class="ops-top">
-  <a href="/" class="ops-back">← Dashboard</a>
-  <h1><span id="brandName">NetMon</span> · Problems</h1>
-  <nav class="ops-nav"><a href="/problems" class="on">Problems</a><a href="/latest">Latest data</a><a href="/verify">Verify</a><a href="/report">Reports</a></nav>
-</header>
-<main class="ops-main">
+<main class="page">
+  <div class="page-head">
+    <div class="grow"><h2>Problems</h2><p>Every problem NetMon has raised, with a Zabbix-style severity, start and recovery time, duration and acknowledgement.</p></div>
+    <span class="updated" id="updated"></span>
+  </div>
   <div class="sevbar" id="sevbar"></div>
-  <div class="ops-filters">
-    <div class="seg" id="range">
-      <button data-v="active" class="on">Active</button><button data-v="24">Last 24 h</button><button data-v="168">Last 7 days</button><button data-v="720">Last 30 days</button>
+  <section class="panel">
+    <div class="toolbar">
+      <div class="seg" id="range">
+        <button data-v="active" class="on">Active</button><button data-v="24">24 hours</button><button data-v="168">7 days</button><button data-v="720">30 days</button>
+      </div>
+      <label class="field">Severity at least
+        <select id="minLevel" class="input">
+          <option value="information">Information</option><option value="warning">Warning</option>
+          <option value="average">Average</option><option value="high">High</option><option value="disaster">Disaster</option>
+        </select></label>
+      <label class="field">Switch <select id="device" class="input"><option value="">All switches</option></select></label>
     </div>
-    <label>Severity at least
-      <select id="minLevel">
-        <option value="information">Information</option><option value="warning">Warning</option>
-        <option value="average">Average</option><option value="high">High</option><option value="disaster">Disaster</option>
-      </select></label>
-    <label>Switch <select id="device"><option value="">All</option></select></label>
-    <span class="ops-updated" id="updated"></span>
-  </div>
-  <div class="ops-table-wrap">
-    <table class="ops-table">
-      <thead><tr><th>Time</th><th>Severity</th><th>Recovery time</th><th>Status</th><th>Switch</th><th>Problem</th><th>Duration</th><th>Ack</th></tr></thead>
-      <tbody id="rows"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
-    </table>
-  </div>
+    <div class="table-wrap">
+      <table class="data problems stack">
+        <thead><tr><th>Started</th><th>Severity</th><th>Status</th><th>Switch</th><th>Problem</th><th>Recovered</th><th class="num">Duration</th><th>Ack</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
 </main>
+<script src="/static/shell.js"></script>
 <script src="/static/ops.js"></script>
 </body>
 </html>

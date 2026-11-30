@@ -1,21 +1,35 @@
-:root { --bg: #0a0f1a; --panel: #111827; --line: #1f2a3d; --text: #e6edf6; --muted: #8b9ab3; --accent: #38bdf8; --up: #22c55e; --down: #ef4444; color-scheme: dark; }
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
-body { background: radial-gradient(ellipse at top, #13203a, var(--bg)); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
-  display: grid; place-items: center; padding: 16px; }
-[hidden] { display: none !important; }
-.box { width: min(380px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 28px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
-.brand { font-size: 24px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
-.logo { color: var(--up); text-shadow: 0 0 12px rgba(34,197,94,.6); }
-.sub { color: var(--muted); margin: 2px 0 20px; font-size: 13px; }
-form { display: grid; gap: 6px; }
-label { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
-input { background: #0d1422; border: 1px solid #2a3850; border-radius: 8px; color: var(--text); padding: 10px 12px; font: inherit; outline: none; }
-input:focus { border-color: var(--accent); }
-button { margin-top: 16px; background: #0e7490; color: #fff; border: 0; border-radius: 8px; padding: 11px; font: inherit; font-weight: 600; cursor: pointer; }
-button:hover { background: #0891b2; }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button:disabled { opacity: .6; cursor: wait; }
-.msg { color: #fca5a5; font-size: 13.5px; margin: 8px 0 0; }
-.hint { margin-top: 18px; padding: 12px; border: 1px dashed #2a3850; border-radius: 8px; font-size: 13px; color: var(--muted); }
-.hint code { display: block; margin-top: 6px; color: var(--accent); font-size: 12px; word-break: break-all; }
+/* Sign-in page. Needs ui.css (tokens and fonts). */
+body.login { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(380px, .9fr); min-height: 100vh; }
+.hero { position: relative; overflow: hidden; background: var(--bg-rail); border-right: 1px solid var(--line);
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1.2px); background-size: 22px 22px; }
+.mesh { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mesh .links path { fill: none; stroke: var(--line-3); stroke-width: 1; }
+.mesh .flow path { fill: none; stroke: var(--ok); stroke-width: 1.4; stroke-dasharray: 6 260; stroke-linecap: round; animation: flow 3.6s linear infinite; opacity: .9; }
+.mesh .flow path:nth-child(2) { animation-delay: -1.2s; }
+.mesh .flow path:nth-child(3) { animation-delay: -2.4s; }
+@keyframes flow { to { stroke-dashoffset: -266; } }
+.mesh .nodes circle { fill: var(--surface-2); stroke: var(--text-3); stroke-width: 1.2; }
+.mesh .nodes circle:first-child { fill: var(--text); stroke: none; }
+.mesh .ping { fill: none; stroke: var(--ok); stroke-width: 1.2; transform-origin: 300px 160px; animation: ping 2.8s var(--ease) infinite; }
+@keyframes ping { from { transform: scale(1); opacity: .9; } to { transform: scale(5); opacity: 0; } }
+.hero-copy { position: absolute; left: 48px; bottom: 44px; right: 48px; max-width: 460px; }
+.eyebrow { font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
+.hero-copy p { margin: 12px 0 0; font-size: var(--fs-5); line-height: 1.35; letter-spacing: -.015em; color: var(--text); text-wrap: balance; }
+.box { align-self: center; justify-self: center; width: min(360px, calc(100vw - 48px)); padding: 40px 0; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: var(--fs-3); }
+.brand .mark svg { width: 18px; height: 18px; }
+.box h1 { margin: 40px 0 0; font-size: var(--fs-6); font-weight: 600; letter-spacing: -.025em; }
+.sub { margin: 6px 0 28px; color: var(--text-3); }
+form { display: flex; flex-direction: column; }
+label { font-size: var(--fs-1); font-weight: 500; color: var(--text-2); margin: 14px 0 6px; }
+label:first-child { margin-top: 0; }
+form .input { height: 40px; font-size: var(--fs-3); }
+form .btn { height: 40px; margin-top: 22px; font-size: var(--fs-3); }
+.msg { margin: 14px 0 0; padding: 10px 12px; border-radius: var(--r2); background: var(--crit-soft); color: var(--crit); font-size: var(--fs-2); }
+.hint { margin-top: 22px; padding: 12px 14px; border-radius: var(--r2); background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-1); line-height: 1.6; }
+.hint code { display: block; margin-top: 6px; font-size: 11.5px; color: var(--text); overflow-wrap: anywhere; }
+.foot { margin-top: 36px; color: var(--text-4); font-size: var(--fs-1); }
+@media (max-width: 860px) {
+  body.login { grid-template-columns: 1fr; }
+  .hero { display: none; }
+}
