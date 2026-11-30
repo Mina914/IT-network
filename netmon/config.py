@@ -72,7 +72,11 @@ class AlertsCfg:
     # "uplinks": alarm only on switch-to-switch links, ports whose description
     #            matches critical_description_regex, and device-down.
     # "all":     alarm on every port that goes down (noisy: PCs turn off!).
-    alert_on: str = "uplinks"
+    # "core":    alarm on switch-to-switch links, every used port of the core switch,
+    #            switches that stop answering, and errors/CRC increasing. PCs connecting or
+    #            disconnecting on access switches only change the status (logged, no alarm).
+    alert_on: str = "core"
+    core_switches: list = field(default_factory=list)   # empty: role: core, else auto-detected
     critical_description_regex: str = r"(?i)uplink|trunk|core|server|ap-|wlc|firewall|fw"
     # Wait this long after a link goes down before sending email/Teams.
     notify_delay_seconds: int = 15
@@ -281,7 +285,8 @@ def load_config(path: str | Path) -> Config:
 
     a = raw.get("alerts", {})
     cfg.alerts = AlertsCfg(
-        alert_on=a.get("alert_on", "uplinks"),
+        alert_on=a.get("alert_on", "core"),
+        core_switches=[str(x) for x in (a.get("core_switches") or [])],
         critical_description_regex=a.get("critical_description_regex", AlertsCfg.critical_description_regex),
         notify_delay_seconds=int(a.get("notify_delay_seconds", 15)),
         send_recovery=bool(a.get("send_recovery", True)),
@@ -290,8 +295,8 @@ def load_config(path: str | Path) -> Config:
         email=EmailCfg(**{("sender" if k == "from" else k): v for k, v in (a.get("email") or {}).items()}),
         teams=TeamsCfg(**(a.get("teams") or {})),
     )
-    if cfg.alerts.alert_on not in ("uplinks", "all"):
-        raise ValueError("alerts.alert_on must be 'uplinks' or 'all'")
+    if cfg.alerts.alert_on not in ("core", "uplinks", "all"):
+        raise ValueError("alerts.alert_on must be 'core', 'uplinks' or 'all'")
     if (cfg.alerts.email.enabled or cfg.alerts.teams.enabled) and not cfg.alerts.security_exception:
         raise ValueError("email/Teams alerts send monitoring data off this server and are disabled by policy; "
                          "set alerts.security_exception to the approved exception reference to enable them")

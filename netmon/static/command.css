@@ -347,3 +347,4 @@ body.wall .fleet-head span:nth-child(n+6), body.wall .fl-row > :nth-child(n+6) {
   ul.checks li .muted { grid-column: 2; }
   .finder input { font-size: var(--fs-3); }
 }
+tr.clickable { cursor: pointer; }

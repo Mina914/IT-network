@@ -759,9 +759,15 @@
     const d = S.devices.get(S.openDev);
     if (!d || !S.selPort) return;
     const port = S.selPort;
-    const ev = await api(`/api/events?device=${encodeURIComponent(d.name)}&port=${encodeURIComponent(port)}&limit=50`).catch(() => []);
+    const [ev, macs] = await Promise.all([
+      api(`/api/events?device=${encodeURIComponent(d.name)}&port=${encodeURIComponent(port)}&limit=50`).catch(() => []),
+      api(`/api/inventory/macs?device=${encodeURIComponent(d.name)}&port=${encodeURIComponent(port)}`).catch(() => [])]);
     if (S.selPort !== port) return;
-    $("pvEvents").innerHTML = `<h3>History of ${esc(port)}</h3>` + (ev.length
+    $("pvEvents").innerHTML = `<h3>Devices on ${esc(port)} (${macs.length})</h3>` + (macs.length
+      ? `<table class="data"><thead><tr><th>MAC</th><th>IP</th><th>VLAN</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>${macs.map((m) =>
+          `<tr><td class="mono">${esc(m.mac)}</td><td class="mono">${esc(m.ip || "—")}</td><td class="mono">${m.vlan ?? "—"}</td><td class="muted">${m.first_seen ? fmtTime(m.first_seen) : "—"}</td><td class="muted">${m.last_seen ? ago(m.last_seen) : "—"}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="empty">No MAC address learned on this port${d.ports.find((x) => x.name === port && (x.trunk || x.neighbor)) ? " (uplinks and trunks are not counted: devices are shown on the access port they are plugged into)" : ""}.</div>`)
+      + `<h3>History of ${esc(port)}</h3>` + (ev.length
       ? `<table class="data"><tbody>${ev.map((e) => `<tr><td class="muted nowrap">${fmtTime(e.ts)}</td><td><span class="pill ${e.severity === "critical" ? "alarm" : e.severity === "warning" ? "warnp" : "up"}">${esc(e.severity)}</span></td><td>${esc(e.message)}</td></tr>`).join("")}</tbody></table>`
       : `<div class="empty">No events for this port yet.</div>`);
   }
@@ -957,7 +963,29 @@
     $("finderTable").innerHTML = rows.length ? macHead + `<tbody>${rows.map(macRow).join("")}</tbody>`
       : `<tbody><tr><td class="empty">Nothing found for “${esc(q)}”. MAC tables refresh every few minutes; a device that is switched off is not in them.</td></tr></tbody>`;
   });
+  async function loadSwitchMacs() {
+    const rows = await api("/api/inventory/switches").catch(() => []);
+    const scanTxt = (s) => {
+      if (!s) return `<span class="muted">not scanned yet</span>`;
+      if (s.error) return `<span class="pill alarm" title="${esc(s.error)}">Failed</span> <span class="muted small">${esc(s.error)}</span>`;
+      if (s.notes && s.notes.length) return `<span class="pill warnp">Partial</span> <span class="muted small">${esc(s.notes.join(" · "))}</span>`;
+      return `<span class="pill up">OK</span> <span class="muted small">${s.table} in table${s.vlans != null ? ` · ${s.vlans} VLANs` : ""} · ${ago(s.ts)}</span>`;
+    };
+    $("swMacTable").innerHTML = `<thead><tr><th>Switch</th><th class="num">Devices now</th><th class="num">Seen in total</th><th class="num">Ports</th><th>Last MAC table scan</th></tr></thead><tbody>` +
+      rows.map((r) => `<tr data-macdev="${esc(r.device)}" class="clickable"><td><b>${esc(r.device)}</b>${r.is_core ? ` <span class="tag">CORE</span>` : ""} <span class="muted small">${esc(r.host)}</span></td>
+        <td class="num">${r.active}</td><td class="num">${r.total}</td><td class="num">${r.ports}</td><td>${scanTxt(r.scan)}</td></tr>`).join("") + "</tbody>";
+  }
+  $("swMacTable").addEventListener("click", async (e) => {
+    const tr = e.target.closest("tr[data-macdev]"); if (!tr) return;
+    const dev = tr.dataset.macdev;
+    $("finderTable").innerHTML = `<tbody><tr><td class="empty">Loading…</td></tr></tbody>`;
+    const rows = await api(`/api/inventory/macs?device=${encodeURIComponent(dev)}`).catch(() => []);
+    $("finderTable").innerHTML = rows.length ? macHead + `<tbody>${rows.map(macRow).join("")}</tbody>`
+      : `<tbody><tr><td class="empty">No devices learned on ${esc(dev)} yet. See its MAC table scan status below.</td></tr></tbody>`;
+    $("finderTable").scrollIntoView({ block: "nearest" });
+  });
   async function loadNew() {
+    loadSwitchMacs();
     const r = await api("/api/inventory/new?hours=24").catch(() => ({ total: 0, new: [] }));
     $("finderCount").textContent = `${r.total} devices known`;
     $("newTable").innerHTML = r.new.length ? macHead + `<tbody>${r.new.map(macRow).join("")}</tbody>`

@@ -470,7 +470,7 @@ def test_port_watch_reason_and_port_events(tmp_path):
     from netmon.config import AlertsCfg, Config, Device
     from netmon.db import Database
     from netmon.monitor import Monitor, Port
-    cfg = Config(db_path=str(tmp_path / "w.db"), alerts=AlertsCfg(critical_description_regex="(?i)trunk|uplink"))
+    cfg = Config(db_path=str(tmp_path / "w.db"), alerts=AlertsCfg(alert_on="uplinks", critical_description_regex="(?i)trunk|uplink"))
     m = Monitor(cfg, Database(cfg.db_path), None)
     m.add_device(Device("SW", "10.0.0.9", "access", 1))
     m.apply_snapshot("SW", {"sysname": "SW", "sysdescr": "Cisco", "uptime": 10, "ports": [
@@ -482,3 +482,63 @@ def test_port_watch_reason_and_port_events(tmp_path):
     m.db.add_event("warning", "SW", "Gi1/0/10", "a")
     m.db.add_event("warning", "SW", "Gi1/0/11", "b")
     assert [e["message"] for e in m.db.recent_events(10, "SW", "Gi1/0/10")] == ["a"]
+
+
+def test_mac_behind_ip_phone_is_on_access_port_and_per_switch_counts(tmp_path):
+    from netmon.config import Config, Device, InventoryCfg
+    from netmon.db import Database
+    from netmon.inventory import Inventory
+    from netmon.monitor import Monitor, Port
+    cfg = Config(db_path=str(tmp_path / "i.db"))
+    m = Monitor(cfg, Database(cfg.db_path), None)
+    m.add_device(Device("CORE", "10.0.0.1", "core", 0))
+    m.add_device(Device("SW", "10.0.0.9", "access", 1))
+    m.apply_snapshot("CORE", {"sysname": "CORE", "sysdescr": "Cisco", "uptime": 10, "ports": []})
+    m.apply_snapshot("SW", {"sysname": "SW", "sysdescr": "Cisco", "uptime": 10, "ports": [
+        Port(ifindex=5, name="Gi1/0/5", oper="up", vlan=10,
+             neighbor={"device": "SEP001122334455", "port": "Port 1", "platform": "Cisco IP Phone 8841"}),
+        Port(ifindex=49, name="Te1/1/1", oper="up", trunk=True,
+             neighbor={"device": "CORE.corp.local", "port": "TenGigabitEthernet1/0/1"})]})
+    inv = Inventory(m.db, m, InventoryCfg(learning_hours=0))
+    inv.apply("CORE", [], [("10.1.10.50", "aa:bb:cc:00:00:01")])
+    inv.apply("SW", [("aa:bb:cc:00:00:01", 10, 5), ("aa:bb:cc:00:00:02", 10, 49)], [])
+    inv.record_scan("SW", {"macs": [1, 2], "arp": [], "vlans": 3, "vlans_failed": 1, "notes": ["1 of 3 VLAN"]})
+    rows = inv.on_switch("SW")
+    assert [(r["mac"], r["port"], r["ip"]) for r in rows] == [("aa:bb:cc:00:00:01", "Gi1/0/5", "10.1.10.50")]
+    sw = {r["device"]: r for r in inv.per_switch()}
+    assert sw["SW"]["active"] == 1 and sw["SW"]["scan"]["vlans_failed"] == 1 and sw["CORE"]["is_core"]
+    inv.record_scan("SW", error="timeout")
+    assert inv.scans["SW"]["error"] == "timeout"
+
+
+def test_mac_table_one_vlan_failing_keeps_the_others(tmp_path):
+    """Cisco per-VLAN bridge tables: a VLAN whose SNMPv3 context is refused must not lose
+    the MACs of the other VLANs, and the scan says what is missing and how to fix it."""
+    import asyncio
+    from netmon.config import Device
+    from netmon.snmp import FDB, SnmpBackend, SnmpError
+
+    class Fake(SnmpBackend):
+        async def _target(self, dev):
+            return None
+
+        async def _walk(self, dev, target, oid, context="", required=False):
+            if oid == FDB["vlans"]:
+                return {(1, 1): 1, (1, 10): 1, (1, 20): 1, (1, 1002): 1}
+            if context == "vlan-20":
+                raise SnmpError("unknownContext")
+            if oid == FDB["fdb_port"] and context == "vlan-10":
+                return {(0xaa, 0xbb, 0xcc, 0, 0, 1): 7}
+            if oid == FDB["fdb_status"] and context == "vlan-10":
+                return {(0xaa, 0xbb, 0xcc, 0, 0, 1): 3}
+            if oid == FDB["bridge_if"] and context == "vlan-10":
+                return {(7,): 10107}
+            if oid == FDB["arp"]:
+                raise SnmpError("timeout")
+            return {}
+
+    res = asyncio.run(Fake()._poll_fdb(Device("SW", "10.0.0.9")))
+    assert res["macs"] == [("aa:bb:cc:00:00:01", 10, 10107)]
+    assert res["vlans"] == 3 and res["vlans_failed"] == 1
+    assert any("context vlan- match prefix" in n for n in res["notes"])
+    assert any("ARP" in n for n in res["notes"])

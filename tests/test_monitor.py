@@ -241,7 +241,7 @@ def _trunk_desc_port(oper="down", octets=0, ifindex=48, name="Fa0/48"):
 
 def make_desc(tmp_path):
     cfg = Config(db_path=str(tmp_path / "d.db"), confirm_polls=1,
-                 alerts=AlertsCfg(notify_delay_seconds=0, critical_description_regex="(?i)trunk|uplink"))
+                 alerts=AlertsCfg(alert_on="uplinks", notify_delay_seconds=0, critical_description_regex="(?i)trunk|uplink"))
     m = Monitor(cfg, Database(cfg.db_path), FakeNotifier())
     m.add_device(Device("SW", "10.0.0.9", "access", 1))
     return m
@@ -293,3 +293,57 @@ def test_old_alarm_on_never_used_port_is_cleared(tmp_path):
         m.apply_snapshot("SW", snap(_trunk_desc_port()))
         assert not m.active
     asyncio.run(run())
+
+
+# ---------------------------------------------------------------- core alarm policy
+def make_core(tmp_path, core_switches=None, core_role=True):
+    cfg = Config(db_path=str(tmp_path / "c.db"), confirm_polls=1,
+                 alerts=AlertsCfg(alert_on="core", notify_delay_seconds=0, core_switches=core_switches or []))
+    m = Monitor(cfg, Database(cfg.db_path), FakeNotifier())
+    m.add_device(Device("CORE", "10.0.0.1", "core" if core_role else "access", 0))
+    m.add_device(Device("F1-SW1", "10.0.1.11", "access", 1))
+    return m
+
+
+def test_core_policy_access_pc_port_is_status_only(tmp_path):
+    async def run():
+        m = make_core(tmp_path)
+        m.apply_snapshot("CORE", snap(core_end()))
+        printer = Port(ifindex=7, name="Gi1/0/7", alias="SERVER room printer trunk", oper="up", vlan=10)
+        m.apply_snapshot("F1-SW1", snap(uplink(), pc(), printer))
+        m.apply_port_status("F1-SW1", "GigabitEthernet1/0/5", "down")
+        m.apply_port_status("F1-SW1", "GigabitEthernet1/0/7", "down")   # description alone: no alarm
+        assert not m.active
+        assert any("went down" in e["message"] for e in m.db.recent_events(20, "F1-SW1"))   # still in history
+        m.apply_port_status("F1-SW1", "TenGigabitEthernet1/1/1", "down")                      # uplink: alarm
+        assert "F1-SW1|Te1/1/1" in m.active
+    asyncio.run(run())
+
+
+def test_core_policy_any_used_core_port_alarms(tmp_path):
+    async def run():
+        m = make_core(tmp_path)
+        server = Port(ifindex=20, name="Gi1/0/20", alias="", oper="up", vlan=10)
+        m.apply_snapshot("CORE", snap(core_end(), server))
+        m.apply_port_status("CORE", "GigabitEthernet1/0/20", "down")
+        assert "CORE|Gi1/0/20" in m.active
+        # an empty core port (never used) does not
+        empty = Port(ifindex=21, name="Gi1/0/21", oper="down")
+        m.apply_snapshot("CORE", snap(core_end(), Port(ifindex=20, name="Gi1/0/20", oper="down", in_octets=5), empty))
+        assert "CORE|Gi1/0/21" not in m.active
+    asyncio.run(run())
+
+
+def test_core_switch_from_config_and_auto_detect(tmp_path):
+    assert make_core(tmp_path, core_switches=["F1-SW1"]).core_names() == {"F1-SW1"}
+    (tmp_path / "r").mkdir()
+    assert make_core(tmp_path / "r").core_names() == {"CORE"}
+    (tmp_path / "b").mkdir()
+    cfg = Config(db_path=str(tmp_path / "b" / "a.db"), alerts=AlertsCfg(alert_on="core"))
+    m = Monitor(cfg, Database(cfg.db_path), FakeNotifier())
+    for i, n in enumerate(("HUB", "A1", "A2")):
+        m.add_device(Device(n, f"10.0.0.{i + 1}", "access", 1))
+    assert m.core_names() == set()                    # no links learned yet: nothing guessed
+    m.db.upsert_link("HUB", "Te1/0/1", "A1", "Te1/1/1")
+    m.db.upsert_link("HUB", "Te1/0/2", "A2", "Te1/1/1")
+    assert m.core_names() == {"HUB"}                  # the CDP hub

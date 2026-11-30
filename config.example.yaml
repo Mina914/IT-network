@@ -114,10 +114,16 @@ snmp_defaults:
   retries: 1
 
 alerts:
-  # uplinks = alarm on switch-to-switch links (learned via CDP), ports whose description
-  #           matches the regex below, and switches that stop answering.
+  # core    = (default) alarm on switch-to-switch links (learned via CDP), every used port of
+  #           the core switch, switches that stop answering, and errors/CRC increasing on any
+  #           port. PCs connecting/disconnecting on access switches only change the status
+  #           (kept in the history, no alarm).
+  # uplinks = links, ports whose description matches the regex below, and switches down.
   # all     = alarm on EVERY port (very noisy: users turn PCs off every evening).
-  alert_on: uplinks
+  alert_on: core
+  # The core switch(es). Empty: devices with "role: core", else the switch with the most
+  # learned CDP links is used automatically.
+  core_switches: []
   critical_description_regex: "(?i)uplink|trunk|core|server|ap-|wlc|firewall|fw"
   notify_delay_seconds: 15   # link must stay down this long before email/Teams is sent
   send_recovery: true

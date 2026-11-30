@@ -32,15 +32,32 @@ class Inventory:
         self.cfg = cfg                         # InventoryCfg
         self.arp: dict[str, str] = {}          # mac -> ip
         self._baseline_done: set[str] = set()
+        self.scans: dict[str, dict] = {}       # device -> last MAC table scan: counts, notes, error
 
-    def _edge_port(self, dev, port) -> bool:
-        if port is None or port.trunk or port.neighbor:
+    def _edge_port(self, dev, port, link_ports=None) -> bool:
+        """A port where end devices are plugged in. Switch-to-switch links and trunks are not
+        (every MAC behind them would show up there too). An IP phone's CDP neighbour does not
+        make a port an uplink: the PC behind the phone is still on this port."""
+        if port is None or port.trunk:
             return False
-        return (dev.cfg.name, port.name) not in self.monitor._link_ports()
+        if port.neighbor and self.monitor._known_device_for(port.neighbor.get("device", "")):
+            return False
+        link_ports = link_ports if link_ports is not None else self.monitor._link_ports()
+        return (dev.cfg.name, port.name) not in link_ports
+
+    def record_scan(self, device: str, res: dict | None = None, error: str = ""):
+        prev = self.scans.get(device, {})
+        if error:
+            self.scans[device] = {**prev, "ts": time.time(), "error": error}
+            return
+        self.scans[device] = {"ts": time.time(), "error": "", "table": len(res.get("macs", [])),
+                              "arp": len(res.get("arp", [])), "vlans": res.get("vlans"),
+                              "vlans_failed": res.get("vlans_failed", 0), "notes": res.get("notes", [])}
 
     def apply(self, device: str, fdb: list[tuple[str, int | None, int]], arp: list[tuple[str, str]]):
         """fdb: [(mac, vlan, ifindex)], arp: [(ip, mac)]"""
         now = time.time()
+        link_ports = self.monitor._link_ports()
         for ip, mac in arp:
             self.arp[mac] = ip
             self.db.execute("UPDATE macs SET ip=? WHERE mac=?", (ip, mac))
@@ -52,13 +69,12 @@ class Inventory:
         # Baseline: everything seen while NetMon is still learning (first day by default), and the
         # first scan of a switch that has no MACs yet (e.g. a switch added later), is not "new".
         quiet = learning or (device not in self._baseline_done and not known_for_device)
-        edge = [(mac, vlan, ifindex) for mac, vlan, ifindex in fdb if self._edge_port(dev, dev.ports.get(ifindex))]
+        edge = [(mac, vlan, ifindex) for mac, vlan, ifindex in fdb
+                if self._edge_port(dev, dev.ports.get(ifindex), link_ports)]
         if edge:                                   # a scan that saw nothing does not end the baseline
             self._baseline_done.add(device)
         for mac, vlan, ifindex in edge:
             port = dev.ports.get(ifindex)
-            if not self._edge_port(dev, port):
-                continue
             ip = self.arp.get(mac)
             row = self.db.query("SELECT device, port FROM macs WHERE mac=?", (mac,))
             if not row:
@@ -129,6 +145,29 @@ class Inventory:
     def recent_new(self, hours=24, limit=200) -> list[dict]:
         rows = self.db.query("SELECT * FROM macs WHERE is_new = 1 AND first_seen >= ? ORDER BY first_seen DESC LIMIT ?",
                              (time.time() - hours * 3600, limit))
+        return self._decorate(rows)
+
+    def per_switch(self, active_minutes: int = 30) -> list[dict]:
+        """Per switch: MACs on its access ports now (seen in the last scans) and in total,
+        plus how the last MAC table scan went."""
+        since = time.time() - active_minutes * 60
+        rows = {r["device"]: r for r in self.db.query(
+            "SELECT device, COUNT(*) AS total, SUM(last_seen >= ?) AS active, COUNT(DISTINCT port) AS ports "
+            "FROM macs GROUP BY device", (since,))}
+        out = []
+        for name, st in self.monitor.devices.items():
+            r = rows.get(name, {})
+            out.append({"device": name, "host": st.cfg.host, "is_core": name in self.monitor.core_names(),
+                        "active": int(r.get("active") or 0), "total": int(r.get("total") or 0),
+                        "ports": int(r.get("ports") or 0), "scan": self.scans.get(name)})
+        return out
+
+    def on_switch(self, device: str, port: str | None = None, limit: int = 2000) -> list[dict]:
+        if port:
+            rows = self.db.query("SELECT * FROM macs WHERE device=? AND port=? ORDER BY last_seen DESC LIMIT ?",
+                                 (device, port, limit))
+        else:
+            rows = self.db.query("SELECT * FROM macs WHERE device=? ORDER BY port, mac LIMIT ?", (device, limit))
         return self._decorate(rows)
 
     def count(self) -> int:
