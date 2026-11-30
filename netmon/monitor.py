@@ -232,9 +232,23 @@ class Monitor:
             return True
         if p.neighbor and self._known_device_for(p.neighbor.get("device", "")):
             return True
-        if self._critical_re and p.alias and self._critical_re.search(p.alias):
+        if self._critical_re and p.alias and self._critical_re.search(p.alias) and not self.never_used(dev, p, link_ports):
             return True
         return False
+
+    def never_used(self, dev: DeviceState, p: Port, link_ports=None) -> bool:
+        """A down port that has carried no traffic at all since the switch started (like
+        "notconnect", "Last input never" on the CLI). Its description alone (e.g. "TRUNK-PORT")
+        does not make it worth an alarm: nothing is plugged in. Learned uplinks, ports with a
+        CDP neighbour and ports NetMon has seen up are never "never used"."""
+        if _is_up(p.oper) or p.seen_up or p.neighbor:
+            return False
+        if {"in_octets", "out_octets"} & set(p.missing):
+            return False                    # could not read the counters: don't guess
+        if p.in_octets or p.out_octets:
+            return False
+        link_ports = link_ports if link_ports is not None else self._link_ports()
+        return (dev.cfg.name, p.name) not in link_ports
 
     def watch_reason(self, dev: DeviceState, p: Port, link_ports=None) -> str | None:
         """Why NetMon alarms when this port goes down (None: it only logs an event)."""
@@ -244,6 +258,8 @@ class Monitor:
         if p.neighbor and self._known_device_for(p.neighbor.get("device", "")):
             return f"CDP neighbour {p.neighbor.get('device', '')} is a monitored switch"
         if self._critical_re and p.alias and self._critical_re.search(p.alias):
+            if self.never_used(dev, p, link_ports):
+                return None
             return f"description \"{p.alias}\" matches the important-port pattern"
         if self.cfg.alerts.alert_on == "all":
             return "alerts are on for all ports"
@@ -562,6 +578,14 @@ class Monitor:
 
         for p, old_oper, old_admin, source in changes:
             self._port_changed(dev, p, old_oper, old_admin, source=source)
+
+        # a port alarmed only for its description that turns out never to have carried traffic
+        for p in dev.ports.values():
+            key = f"{name}|{p.name}"
+            if (key in self.active or key in self._aliases) and _is_down(p.oper) and self.never_used(dev, p) \
+                    and not self._is_critical(dev, p, use_all=False):
+                self._event("info", name, p.name, f"{self._port_label(p)} has never carried traffic: no alarm")
+                self._clear_port(key, f"{name} {p.name} was never used (no traffic since the switch started)")
 
         if first:
             # On start-up, alarm on important links that are already down. Ports that are
@@ -943,7 +967,8 @@ class Monitor:
             "health": dev.health,
             "poe": dev.poe,
             "info": dev.info,
-            "ports": [{**asdict(p), "watch": self.watch_reason(dev, p, link_ports)} for p in ports],
+            "ports": [{**asdict(p), "watch": self.watch_reason(dev, p, link_ports),
+                        "never_used": self.never_used(dev, p, link_ports)} for p in ports],
         }
 
     def state(self) -> dict:

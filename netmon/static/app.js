@@ -552,7 +552,7 @@
     });
     $("pBody").innerHTML = rows.map((p) => {
       const c = portClass(d, p, akeys);
-      const pill = { up: "Up", down: "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
+      const pill = { up: "Up", down: p.never_used ? "Down (never used)" : "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
       const warn = S.alarms.size && [...S.alarms.values()].some((a) => a.key.startsWith(`${d.name}|${p.name}|`));
       const hot = p.util != null && p.util >= (S.thresholds.utilization_percent || 80);
       return `<tr class="${c === "alarm" ? "alarm" : warn ? "warnrow" : ""} ${S.selPort === p.name ? "sel" : ""}" data-port="${esc(p.name)}">
@@ -580,7 +580,7 @@
 
   function renderPortView(d, p, akeys) {
     const c = portClass(d, p, akeys);
-    const pill = { up: "Up", down: "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
+    const pill = { up: "Up", down: p.never_used ? "Down (never used)" : "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
     $("pvTitle").textContent = `${d.name} ${p.name}`;
     $("pvPill").innerHTML = `<span class="pill ${c}">${pill}</span>`;
     $("pvDesc").textContent = p.alias || "no description";
@@ -604,7 +604,7 @@
       f("Errors in / out (since boot)", `${p.in_errors.toLocaleString()} / ${p.out_errors.toLocaleString()}`, errs ? "warnf" : ""),
       f("Neighbour (CDP)", p.neighbor ? `${esc(p.neighbor.device)} <span class="mono">${esc(p.neighbor.port)}</span>${p.neighbor.platform ? ` <span class="muted">${esc(p.neighbor.platform)}</span>` : ""}` : "—"),
       f("Patch / location", p.patch ? `${esc(p.patch.panel)}/${p.patch.panel_port} ${esc(p.patch.location || "")}` : "—"),
-      f("Alarms when down", p.watch ? `Yes: ${esc(p.watch)}` : "No, only logged as an event"),
+      f("Alarms when down", p.watch ? `Yes: ${esc(p.watch)}` : p.never_used ? "No: never used, no traffic since the switch started" : "No, only logged as an event"),
     ].join("");
   }
   async function loadPortEvents() {
@@ -651,7 +651,7 @@
     $("pBody").innerHTML = pnl.entries.map((e) => {
       const [d, p] = swPort(e);
       const c = d && p ? portClass(d, p, akeys) : "down";
-      const pill = { up: "Up", down: "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
+      const pill = { up: "Up", down: p && p.never_used ? "Down (never used)" : "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
       return `<tr class="${c === "alarm" ? "alarm" : ""} ${S.selPort === String(e.panel_port) ? "sel" : ""}" data-pp="${e.panel_port}" data-sw="${esc(e.switch)}" data-swp="${esc(e.switch_port)}">
         <td class="mono"><b>${e.panel_port}</b></td><td>${esc(e.location || "—")}</td>
         <td>${esc(e.switch || "—")}</td><td class="mono">${esc(e.switch_port || "—")}</td>
