@@ -95,13 +95,15 @@ Test with `curl -X POST http://localhost:8080/api/test-notify`.
 | Situation | Dashboard | Email / Teams |
 |---|---|---|
 | Uplink or switch-to-switch link goes down | 🔴 alarm, banner, sound, red link | ✅ after `notify_delay_seconds` (default 15 s) |
-| Port with description `UPLINK / SERVER / AP- / FIREWALL…` goes down | 🔴 alarm | ✅ |
+| Any used port of the **core** switch goes down | 🔴 alarm | ✅ |
+| CRC / errors increasing on any port | 🟠 warning (count updated, closes after 3 clean polls) | only with `notify_warnings` |
+| Port with description `UPLINK / SERVER / AP- / FIREWALL…` goes down | 🔴 alarm only with `alert_on: uplinks` | ✅ |
 | Switch stops answering SNMP **and** ping (3 readings) | ⛔ Disaster "Switch DOWN", switch red | ✅ |
 | Switch answers ping but not SNMP | 🟠 Average "SNMP not answering (ping OK)" | ✅ |
 | Switch rejects the SNMPv3 user/keys | ⛔ "SNMP login rejected" (a credentials problem, not the network) | ✅ |
 | Packet loss ≥ 20 % or ping slower than 100 ms (2 checks) | 🟠 warning | only with `notify_warnings` |
 | Switch restarted (sysUpTime went back) | event log | ❌ |
-| User PC port goes down | event log only | ❌ (set `alert_on: all` to change this) |
+| User PC port on an access switch goes up or down | status + event log only | ❌ (set `alert_on: all` to change this) |
 | Port shut down by an admin | event log only | ❌ |
 | Link flaps and recovers within the delay | event log | ❌ (no spam) |
 | Alarm clears | alarm removed | ✅ "RECOVERED" with the outage duration |
@@ -169,6 +171,21 @@ problem started, and closes after 3 clean polls. The availability report counts 
 NetMon was actually monitoring (it says so when that is shorter than the requested period).
 "New device" alerts are quiet for the first `inventory.learning_hours` (default 24) while
 NetMon learns the MAC addresses that are already there.
+
+### MAC addresses on every switch (Cisco per-VLAN tables)
+
+Cisco keeps one MAC table per VLAN. Over SNMPv3 NetMon reads each active VLAN in the context
+`vlan-<id>`, which the switch only allows when the SNMP group permits those contexts. If
+**Find device → Devices per switch** shows *Partial* or *Failed* for a switch (typically the
+Catalyst 9000s), add this once on that switch (read-only, same group/view you already use):
+
+```
+snmp-server group <your-group> v3 priv read <your-view> context vlan- match prefix
+```
+
+MACs are shown on the access port they are plugged into: uplinks, trunks and links to other
+monitored switches are skipped, but a port with an IP phone (CDP neighbour) still counts, so
+the PC behind the phone is found. IP addresses come from the core switch ARP table.
 
 ### Verify: proof that NetMon shows the truth
 

@@ -223,15 +223,40 @@ class Monitor:
         return changed
 
     # ------------------------------------------------------------------ alarm rules
-    def _is_critical(self, dev: DeviceState, p: Port, link_ports=None, use_all=True) -> bool:
-        """use_all=False ignores alert_on: all, i.e. only real uplinks / important descriptions."""
-        if use_all and self.cfg.alerts.alert_on == "all":
+    def core_names(self) -> set[str]:
+        """The core switch(es): alerts.core_switches, else devices with role: core, else
+        auto-detected as the switch with the most learned switch-to-switch links (CDP hub)."""
+        configured = [n for n in (self.cfg.alerts.core_switches or []) if n in self.devices]
+        if configured:
+            return set(configured)
+        by_role = {n for n, s in self.devices.items() if s.cfg.role == "core"}
+        if by_role:
+            return by_role
+        count: dict[str, int] = {}
+        for l in self.db.links():
+            for d in (l["a_device"], l["b_device"]):
+                count[d] = count.get(d, 0) + 1
+        count = {d: c for d, c in count.items() if d in self.devices}
+        if not count:
+            return set()
+        best = max(count.values())
+        top = [d for d, c in count.items() if c == best]
+        return set(top) if best >= 2 and len(top) == 1 else set()
+
+    def _is_critical(self, dev: DeviceState, p: Port, link_ports=None, use_all=True, cores=None) -> bool:
+        """use_all=False ignores alert_on: all, i.e. only real uplinks / important ports."""
+        mode = self.cfg.alerts.alert_on
+        if use_all and mode == "all":
             return True
         link_ports = link_ports if link_ports is not None else self._link_ports()
         if (dev.cfg.name, p.name) in link_ports:
             return True
         if p.neighbor and self._known_device_for(p.neighbor.get("device", "")):
             return True
+        if mode == "core":
+            # core policy: every used port of the core switch; access-switch user ports never
+            cores = cores if cores is not None else self.core_names()
+            return dev.cfg.name in cores and not self.never_used(dev, p, link_ports)
         if self._critical_re and p.alias and self._critical_re.search(p.alias) and not self.never_used(dev, p, link_ports):
             return True
         return False
@@ -250,13 +275,17 @@ class Monitor:
         link_ports = link_ports if link_ports is not None else self._link_ports()
         return (dev.cfg.name, p.name) not in link_ports
 
-    def watch_reason(self, dev: DeviceState, p: Port, link_ports=None) -> str | None:
+    def watch_reason(self, dev: DeviceState, p: Port, link_ports=None, cores=None) -> str | None:
         """Why NetMon alarms when this port goes down (None: it only logs an event)."""
         link_ports = link_ports if link_ports is not None else self._link_ports()
         if (dev.cfg.name, p.name) in link_ports:
             return "learned uplink between two monitored switches"
         if p.neighbor and self._known_device_for(p.neighbor.get("device", "")):
             return f"CDP neighbour {p.neighbor.get('device', '')} is a monitored switch"
+        if self.cfg.alerts.alert_on == "core":
+            if dev.cfg.name in (cores if cores is not None else self.core_names()) and not self.never_used(dev, p, link_ports):
+                return "port of the core switch"
+            return None
         if self._critical_re and p.alias and self._critical_re.search(p.alias):
             if self.never_used(dev, p, link_ports):
                 return None
@@ -591,9 +620,9 @@ class Monitor:
             # On start-up, alarm on important links that are already down. Ports that are
             # down when monitoring starts are not alarmed just because alert_on is "all":
             # a PC switched off overnight is not a failure; only a port going down is.
-            link_ports = self._link_ports()
+            link_ports, cores = self._link_ports(), self.core_names()
             for p in dev.ports.values():
-                if p.admin == "up" and _is_down(p.oper) and self._is_critical(dev, p, link_ports, use_all=False) \
+                if p.admin == "up" and _is_down(p.oper) and self._is_critical(dev, p, link_ports, use_all=False, cores=cores) \
                         and not self.port_alarmed(name, p.name):
                     self._raise_port(dev, p)
                     self._event("critical", name, p.name, f"LINK DOWN {self._port_label(p)} (found at start-up)")
@@ -602,7 +631,7 @@ class Monitor:
                 if alarm["device"] == name and alarm["port"] and key == f"{name}|{alarm['port']}":
                     p = dev.port_by_name(alarm["port"])
                     if (p is None or not _is_down(p.oper) or p.admin != "up"
-                            or not self._is_critical(dev, p, link_ports, use_all=False)):
+                            or not self._is_critical(dev, p, link_ports, use_all=False, cores=cores)):
                         self._clear_port(key, "resolved while monitor was offline, or no longer an important port")
         self._publish_device(dev)
 
@@ -660,9 +689,9 @@ class Monitor:
 
     def _check_ports(self, dev: DeviceState, old_ports: dict):
         t, name = self.cfg.thresholds, dev.cfg.name
-        link_ports = self._link_ports()
+        link_ports, cores = self._link_ports(), self.core_names()
         for p in dev.ports.values():
-            watch = self._is_critical(dev, p, link_ports)
+            watch = self._is_critical(dev, p, link_ports, cores=cores)
             if watch and p.util is not None:
                 self._threshold(f"{name}|{p.name}|util", name, p.name, p.util >= t.utilization_percent,
                                 p.util < t.utilization_clear_percent,
@@ -732,7 +761,7 @@ class Monitor:
         Learned links are walked outwards from the core switches (like Zabbix trigger
         dependencies, but built from CDP instead of by hand)."""
         links = self.db.links()
-        cores = [d for d, s in self.devices.items() if s.cfg.role == "core"]
+        cores = sorted(self.core_names())
         if not cores or name in cores:
             return {}
         dist = {c: 0 for c in cores}
@@ -943,10 +972,12 @@ class Monitor:
     def device_dict(self, dev: DeviceState) -> dict:
         ports = sorted(dev.ports.values(), key=lambda p: p.ifindex)
         link_ports = self._link_ports()
+        cores = self.core_names()
         return {
             "name": dev.cfg.name,
             "host": dev.cfg.host,
             "role": dev.cfg.role,
+            "is_core": dev.cfg.name in cores,
             "floor": dev.cfg.floor,
             "status": self.device_status(dev),
             "reachable": dev.reachable,
@@ -967,7 +998,7 @@ class Monitor:
             "health": dev.health,
             "poe": dev.poe,
             "info": dev.info,
-            "ports": [{**asdict(p), "watch": self.watch_reason(dev, p, link_ports),
+            "ports": [{**asdict(p), "watch": self.watch_reason(dev, p, link_ports, cores),
                         "never_used": self.never_used(dev, p, link_ports)} for p in ports],
         }
 

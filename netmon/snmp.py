@@ -371,33 +371,67 @@ class SnmpBackend:
             raise
 
     async def _poll_fdb(self, dev: Device) -> dict:
+        """Cisco keeps one bridge (MAC) table per VLAN. Over SNMPv3 each VLAN is read in the
+        context "vlan-<id>"; the switch must allow those contexts for our group
+        (snmp-server group <group> v3 priv read <view> context vlan- match prefix).
+        One VLAN that fails never loses the others, and the result says what could not be read."""
         target = await self._target(dev)
-        macs: list[tuple[str, int | None, int]] = []
-        vlans = [idx[-1] for idx, st in (await self._walk(dev, target, FDB["vlans"])).items()
-                 if int(st) == 1 and not 1002 <= idx[-1] <= 1005]
+        seen: dict[str, tuple[str, int | None, int]] = {}
+        notes: list[str] = []
+        try:
+            vlan_rows = await self._walk(dev, target, FDB["vlans"])
+        except SnmpError as e:
+            vlan_rows, notes = {}, [f"VLAN list not readable: {e}"]
+        vlans = [idx[-1] for idx, st in vlan_rows.items() if int(st) == 1 and not 1002 <= idx[-1] <= 1005]
+        failed: list[int] = []
         for vlan in vlans:
-            ctx = f"vlan-{vlan}"
-            fdb = await self._walk(dev, target, FDB["fdb_port"], ctx)
-            if not fdb:
+            try:
+                got = await self._bridge_table(dev, target, f"vlan-{vlan}", vlan)
+            except SnmpError:
+                failed.append(vlan)
                 continue
-            status = await self._walk(dev, target, FDB["fdb_status"], ctx)
-            bridge = await self._walk(dev, target, FDB["bridge_if"], ctx)
-            for idx, bport in fdb.items():
-                if len(idx) != 6 or int(status.get(idx, 3)) != 3:
-                    continue
-                ifindex = bridge.get((int(bport),))
-                if ifindex is not None:
-                    macs.append((mac_from_bytes(idx), vlan, int(ifindex)))
-        if not macs:                                   # switches without per-VLAN contexts
-            qfdb = await self._walk(dev, target, FDB["qfdb_port"])
-            bridge = await self._walk(dev, target, FDB["bridge_if"])
-            for idx, bport in qfdb.items():
-                if len(idx) == 7:
-                    ifindex = bridge.get((int(bport),))
-                    if ifindex is not None:
-                        macs.append((mac_from_bytes(idx[1:]), idx[0], int(ifindex)))
+            for m in got:
+                seen.setdefault(m[0], m)
+        if failed:
+            notes.append(f"{len(failed)} of {len(vlans)} VLAN MAC tables not readable (e.g. VLAN {failed[0]}): "
+                         "allow the SNMPv3 contexts on the switch with "
+                         "'snmp-server group <group> v3 priv read <view> context vlan- match prefix'")
+        if not seen:
+            # no per-VLAN contexts: Q-BRIDGE (all VLANs at once) or the default context (VLAN 1)
+            try:
+                qfdb = await self._walk(dev, target, FDB["qfdb_port"])
+                bridge = await self._walk(dev, target, FDB["bridge_if"])
+                for idx, bport in qfdb.items():
+                    if len(idx) == 7:
+                        ifindex = bridge.get((int(bport),))
+                        if ifindex is not None:
+                            seen.setdefault(mac_from_bytes(idx[1:]), (mac_from_bytes(idx[1:]), idx[0], int(ifindex)))
+                if not seen:
+                    for m in await self._bridge_table(dev, target, "", None):
+                        seen.setdefault(m[0], m)
+            except SnmpError as e:
+                notes.append(f"bridge table not readable: {e}")
         arp = []
-        for idx, val in (await self._walk(dev, target, FDB["arp"])).items():
-            if len(idx) == 5:
-                arp.append((".".join(str(x) for x in idx[1:]), mac_from_bytes(bytes(val))))
-        return {"macs": macs, "arp": arp}
+        try:
+            for idx, val in (await self._walk(dev, target, FDB["arp"])).items():
+                if len(idx) == 5:
+                    arp.append((".".join(str(x) for x in idx[1:]), mac_from_bytes(bytes(val))))
+        except SnmpError as e:
+            notes.append(f"ARP table not readable: {e}")
+        return {"macs": list(seen.values()), "arp": arp, "vlans": len(vlans),
+                "vlans_failed": len(failed), "notes": notes}
+
+    async def _bridge_table(self, dev, target, ctx: str, vlan: int | None) -> list[tuple[str, int | None, int]]:
+        fdb = await self._walk(dev, target, FDB["fdb_port"], ctx)
+        if not fdb:
+            return []
+        status = await self._walk(dev, target, FDB["fdb_status"], ctx)
+        bridge = await self._walk(dev, target, FDB["bridge_if"], ctx)
+        out = []
+        for idx, bport in fdb.items():
+            if len(idx) != 6 or int(status.get(idx, 3)) != 3:      # 3 = learned (not self/static)
+                continue
+            ifindex = bridge.get((int(bport),))
+            if ifindex is not None:
+                out.append((mac_from_bytes(idx), vlan, int(ifindex)))
+        return out

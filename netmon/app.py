@@ -209,12 +209,17 @@ async def _fdb_loop(backend, devices, inventory: Inventory, interval: int, first
             if inventory.monitor.devices[dev.name].reachable is not True:
                 continue
             try:
-                res = await asyncio.wait_for(backend.poll_fdb(dev), timeout=120)
+                res = await asyncio.wait_for(backend.poll_fdb(dev), timeout=180)
                 inventory.apply(dev.name, res["macs"], res["arp"])
+                inventory.record_scan(dev.name, res)
+                for note in res.get("notes", []):
+                    log.warning("MAC/ARP table of %s: %s", dev.name, note)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                log.warning("MAC/ARP table of %s failed: %s", dev.name, str(e) or e.__class__.__name__)
+                msg = str(e) or e.__class__.__name__
+                inventory.record_scan(dev.name, error=msg)
+                log.warning("MAC/ARP table of %s failed: %s", dev.name, msg)
         await asyncio.sleep(interval)
 
 
@@ -524,6 +529,14 @@ def create_app(cfg: Config) -> FastAPI:
     @app.get("/api/find")
     async def find(q: str):
         return await asyncio.to_thread(inventory.search, q[:100])
+
+    @app.get("/api/inventory/switches")
+    async def inventory_switches():
+        return await asyncio.to_thread(inventory.per_switch)
+
+    @app.get("/api/inventory/macs")
+    async def inventory_macs(device: str, port: str | None = None):
+        return await asyncio.to_thread(inventory.on_switch, device[:100], port[:100] if port else None)
 
     @app.get("/api/inventory/new")
     async def new_devices(hours: int = 24):
