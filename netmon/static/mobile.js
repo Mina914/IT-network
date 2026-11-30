@@ -11,19 +11,19 @@
     const al = [...S.alarms.values()].sort((a, b) => (a.severity === b.severity ? b.raised_ts - a.raised_ts : a.severity === "critical" ? -1 : 1));
     const crit = al.filter((a) => a.severity === "critical").length;
     $("nAl").textContent = al.length;
-    $("sAl").className = "stat " + (crit ? "hot" : al.length ? "warm" : "");
+    $("sAl").className = "m-verdict " + (crit ? "hot" : al.length ? "warm" : "");
     const devs = [...S.devices.values()];
     $("nSw").textContent = `${devs.filter((d) => d.status !== "down").length}/${devs.length}`;
     $("nLk").textContent = `${S.links.filter((l) => l.status === "up").length}/${S.links.length}`;
     const nm = (document.getElementById("brandName") || {}).textContent || "NetMon";
     document.title = al.length ? `(${al.length}) ${nm}` : nm;
     $("alarms").innerHTML = al.length ? al.map((a) => `
-      <div class="al ${a.severity} ${a.acked_by ? "acked" : ""}">
-        <div class="m">${a.severity === "warning" ? "🟠" : "🔴"} ${esc(a.message)}</div>
+      <div class="al ${esc(a.severity)} ${a.acked_by ? "acked" : ""}">
+        <div class="m">${esc(a.message)}</div>
         <div class="t"><span>${new Date(a.raised_ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
           <span>${dur(Date.now() / 1000 - a.raised_ts)}${a.acked_by ? ` · ack ${esc(a.acked_by)}` : ""}</span></div>
         ${!a.acked_by && role === "admin" ? `<button data-ack="${a.id}">Acknowledge</button>` : ""}
-      </div>`).join("") : `<div class="none">✅ No active alarms</div>`;
+      </div>`).join("") : `<div class="none">No active alarms. Everything is OK.</div>`;
     const order = { down: 0, warning: 1, unknown: 2, up: 3 };
     $("switches").innerHTML = devs.sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)).map((d) => `
       <div class="sw ${d.status}"><span class="d"></span><span class="n">${esc(d.name)}</span>

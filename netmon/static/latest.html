@@ -1,35 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>NetMon · Latest data</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23eceef1'/><g fill='none' stroke='%2308090b' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
+<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ui.css">
 <link rel="stylesheet" href="/static/ops.css">
 <script src="/static/brand.js"></script>
 </head>
 <body data-page="latest">
-<header class="ops-top">
-  <a href="/" class="ops-back">← Dashboard</a>
-  <h1><span id="brandName">NetMon</span> · Latest data</h1>
-  <nav class="ops-nav"><a href="/problems">Problems</a><a href="/latest" class="on">Latest data</a><a href="/verify">Verify</a><a href="/report">Reports</a></nav>
-</header>
-<main class="ops-main">
-  <div class="ops-filters">
-    <label>Switch <select id="device"><option value="">All</option></select></label>
-    <label>Group <select id="group"><option value="">All</option><option>Availability</option><option>System</option><option>Health</option><option>Interfaces</option></select></label>
-    <label class="grow">Item <input id="q" type="search" placeholder="e.g. Te1/1/1, uplink, CPU, ping"></label>
-    <label class="chk"><input type="checkbox" id="onlyBad"> Only problems</label>
-    <span class="ops-updated" id="updated"></span>
+<main class="page">
+  <div class="page-head">
+    <div class="grow"><h2>Latest data</h2><p id="pollNote">The last value of every monitored item and when it was read.</p></div>
+    <span class="updated" id="updated"></span>
   </div>
-  <p class="ops-note" id="pollNote"></p>
-  <div class="ops-table-wrap">
-    <table class="ops-table">
-      <thead><tr><th>Switch</th><th>Group</th><th>Item</th><th>Last check</th><th class="r">Last value</th><th></th></tr></thead>
-      <tbody id="rows"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
-    </table>
-  </div>
+  <section class="panel">
+    <div class="toolbar">
+      <label class="field">Switch <select id="device" class="input"><option value="">All switches</option></select></label>
+      <label class="field">Group <select id="group" class="input"><option value="">All groups</option><option>Availability</option><option>System</option><option>Health</option><option>Interfaces</option></select></label>
+      <div class="search grow"><svg class="ico sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="q" class="input" type="search" placeholder="Item, e.g. Te1/1/1, uplink, CPU, ping"></div>
+      <label class="check"><input type="checkbox" id="onlyBad"> Only problems</label>
+      <span class="muted small end" id="itemCount"></span>
+    </div>
+    <div class="table-wrap">
+      <table class="data latest stack">
+        <thead><tr><th>Switch</th><th>Group</th><th>Item</th><th>Last check</th><th class="r">Last value</th><th></th></tr></thead>
+        <tbody id="rows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
 </main>
+<script src="/static/shell.js"></script>
 <script src="/static/ops.js"></script>
 </body>
 </html>

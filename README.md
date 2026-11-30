@@ -28,12 +28,15 @@ A small, self-hosted monitoring system for Cisco switches:
 | **VLAN changes** | An event when an access port's VLAN changes. |
 | **CRC errors** | A CRC column per port (EtherLike-MIB), plus an alarm when CRC errors keep growing. |
 | **HTTPS** | `python -m netmon -c config.yaml cert --host <server-ip>` creates a certificate; set `web.tls_cert` and `web.tls_key` in the config. Login cookies then only travel encrypted. |
-| **Look** | 🌙/☀️ dark or light, ▤ compact mode for NOC screens, and your company name, colour and logo (`branding:` in the config). |
+| **Command center** | One interface for every page: a sidebar, live status in the top bar, a status strip (switches, uplinks, ports, problems by severity), the CDP topology, an incident stream with acknowledge, and a fleet matrix with every switch's ports and vitals. Click any switch for the inspector (faceplate, vitals, ports, graphs). **Ctrl K** (or **/**) searches switches, pages and devices. |
+| **Look** | Dark and light themes, a **wall display** mode for NOC screens and TVs (press **W**), works on phones, and your company name, colour and logo (`branding:` in the config). Fonts and icons are bundled, so nothing is loaded from the internet. |
 
 Config backup over SSH is **not included**. It needs write-level access and a new dependency, so it waits for security approval.
 
-![Dashboard](docs/img/dashboard.png)
-![Switch port view](docs/img/switch-ports.png)
+![Command center](docs/img/dashboard.png)
+![Switch inspector](docs/img/switch-ports.png)
+![Wall display](docs/img/wall-display.png)
+![Light theme](docs/img/light-theme.png)
 
 ---
 
@@ -47,7 +50,7 @@ python3 -m venv .venv
 ```
 
 Open <http://localhost:8080>. The demo simulates 2 core switches and 5 floors with 2 access
-switches each. Click **⚡ Simulate link failure** to see an alarm, and **🔔 Sound** to hear it.
+switches each. Click **Simulate failure** in the top bar to see an incident, and the bell button to hear alarms.
 
 ## 2. Development (mock credentials only)
 
@@ -237,7 +240,9 @@ netmon/
   db.py          SQLite: events, alarms, learned links
   simulator.py   demo building
   app.py         web server, REST API, WebSocket live updates
-  static/        dashboard (HTML/CSS/JS, vis-network bundled for offline use)
+  static/        web interface: ui.css (design system), shell.js (sidebar, top bar, Ctrl K search),
+                 command.css + app.js (command center), ops.* (Problems / Latest data / Verify),
+                 fonts/ (Geist, SIL OFL), vis-network bundled for offline use
 tests/           python -m pytest
 docs/            Cisco config guide, screenshots
 deploy/          hardened systemd service (database password via LoadCredential)

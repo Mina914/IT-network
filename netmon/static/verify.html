@@ -1,44 +1,46 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>NetMon · Verify</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23eceef1'/><g fill='none' stroke='%2308090b' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
+<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ui.css">
 <link rel="stylesheet" href="/static/ops.css">
 <script src="/static/brand.js"></script>
 </head>
 <body data-page="verify">
-<header class="ops-top">
-  <a href="/" class="ops-back">← Dashboard</a>
-  <h1><span id="brandName">NetMon</span> · Verify</h1>
-  <nav class="ops-nav"><a href="/problems">Problems</a><a href="/latest">Latest data</a><a href="/verify" class="on">Verify</a><a href="/report">Reports</a></nav>
-</header>
-<main class="ops-main">
-  <p class="ops-note">Every switch is read again independently (own SNMP session + ping) and compared with what NetMon shows.
-    A difference only counts when a second reading a few seconds later agrees.</p>
-  <div class="sevbar vbar" id="tiles"></div>
-  <div class="ops-filters">
-    <button id="runBtn" class="btn primary">Verify now</button>
-    <span id="runNote" class="muted"></span>
-    <label class="chk"><input type="checkbox" id="onlyBad"> Only switches with differences</label>
-    <span class="ops-updated" id="updated"></span>
+<main class="page">
+  <div class="page-head">
+    <div class="grow"><h2>Verify</h2><p>Every switch is read again on its own (separate SNMP session and ping) and compared with what NetMon shows. A difference only counts when a second reading a few seconds later agrees.</p></div>
+    <span class="updated" id="updated"></span>
   </div>
-  <h2 class="ops-h2">Differences</h2>
-  <div class="ops-table-wrap">
-    <table class="ops-table">
-      <thead><tr><th>Switch</th><th>Type</th><th>Item</th><th>NetMon shows</th><th>Switch says</th></tr></thead>
-      <tbody id="diffs"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
-    </table>
-  </div>
-  <h2 class="ops-h2">Switches</h2>
-  <div class="ops-table-wrap">
-    <table class="ops-table">
-      <thead><tr><th>Switch</th><th>Result</th><th>Last verified</th><th>SNMP</th><th>Ping</th><th class="r">Items checked</th><th class="r">Differences</th><th></th></tr></thead>
-      <tbody id="rows"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
-    </table>
-  </div>
+  <div class="vbar" id="tiles"></div>
+  <section class="panel">
+    <div class="toolbar">
+      <button id="runBtn" class="btn primary"><svg class="ico sm" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m8 12 3 3 5-6"/></svg><span>Verify now</span></button>
+      <span id="runNote" class="muted small"></span>
+      <label class="check end"><input type="checkbox" id="onlyBad"> Only switches with differences</label>
+    </div>
+    <div class="sub-head">Differences</div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Switch</th><th>Type</th><th>Item</th><th>NetMon shows</th><th>Switch says</th></tr></thead>
+        <tbody id="diffs"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="sub-head">Switches</div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Switch</th><th>Result</th><th>Last verified</th><th>SNMP</th><th>Ping</th><th class="r">Items checked</th><th class="r">Differences</th><th></th></tr></thead>
+        <tbody id="rows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
 </main>
+<script src="/static/shell.js"></script>
 <script src="/static/ops.js"></script>
 </body>
 </html>
