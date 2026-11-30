@@ -71,7 +71,7 @@ def test_uplink_down_raises_alarm_and_notifies(tmp_path):
         m.apply_port_status("F1-SW1", "TenGigabitEthernet1/1/1", "down")
         assert list(m.active) == ["F1-SW1|Te1/1/1"]
         await settle()
-        assert n.sent == [("alarm", "Link down: F1-SW1 Te1/1/1 (UPLINK to CORE)")]
+        assert n.sent == [("alarm", "Link down: F1-SW1 Te1/1/1 (UPLINK to CORE) ⇄ CORE Te1/0/1")]
         # link comes back (CDP neighbour returns)
         m.apply_snapshot("F1-SW1", snap(uplink("up"), pc()))
         assert not m.active
@@ -166,4 +166,69 @@ def test_alarm_survives_restart_without_duplicate(tmp_path):
         m2.apply_snapshot("CORE", snap())
         m2.apply_snapshot("F1-SW1", snap(uplink("down", nb=False), pc()))
         assert len(m2.db.active_alarms()) == 1
+    asyncio.run(run())
+
+
+def core_end(oper="up"):
+    return Port(ifindex=1, name="Te1/0/1", descr="TenGigabitEthernet1/0/1", alias="to F1-SW1",
+                oper=oper, speed=10000, trunk=True,
+                neighbor={"device": "F1-SW1.corp.local", "port": "TenGigabitEthernet1/1/1"})
+
+
+def test_one_broken_link_is_one_alarm(tmp_path):
+    """Both ends of the same cable report down: one problem, not two."""
+    async def run():
+        m, n = make(tmp_path)
+        m.apply_snapshot("CORE", snap(core_end()))
+        m.apply_snapshot("F1-SW1", snap(uplink(), pc()))
+        m.apply_port_status("F1-SW1", "TenGigabitEthernet1/1/1", "down")
+        m.apply_port_status("CORE", "TenGigabitEthernet1/0/1", "down")
+        assert list(m.active) == ["F1-SW1|Te1/1/1"]
+        assert m.active["F1-SW1|Te1/1/1"]["also"] == ["CORE|Te1/0/1"]
+        assert m.port_alarmed("CORE", "Te1/0/1") and m.port_alarmed("F1-SW1", "Te1/1/1")
+        await settle()
+        assert len([s for s in n.sent if s[0] == "alarm"]) == 1
+        # the access end comes back first, the core end is still down: still one open problem
+        m.apply_port_status("F1-SW1", "TenGigabitEthernet1/1/1", "up")
+        assert list(m.active) == ["CORE|Te1/0/1"]
+        m.apply_port_status("CORE", "TenGigabitEthernet1/0/1", "up")
+        assert not m.active and not m._aliases
+    asyncio.run(run())
+
+
+def _err_port(errors):
+    p = pc()
+    p.in_errors = errors
+    return p
+
+
+def test_errors_alarm_counts_up_and_clears_after_clean_polls(tmp_path):
+    async def run():
+        m, _ = make(tmp_path, alert_on="all")
+        m.cfg.thresholds.errors_per_poll = 10
+        m.apply_snapshot("F1-SW1", snap(_err_port(0)))
+        m.apply_snapshot("F1-SW1", snap(_err_port(50)))
+        key = "F1-SW1|Gi1/0/5|err"
+        assert key in m.active and "+50 in the last poll" in m.active[key]["message"]
+        m.apply_snapshot("F1-SW1", snap(_err_port(80)))
+        assert "+30 in the last poll" in m.active[key]["message"]
+        assert "+80 since the problem started" in m.active[key]["message"]
+        assert "+80 since" in m.db.active_alarms()[0]["message"]
+        for _ in range(3):
+            m.apply_snapshot("F1-SW1", snap(_err_port(80)))
+        assert key not in m.active
+    asyncio.run(run())
+
+
+def test_port_up_by_light_check_asks_for_full_reading(tmp_path):
+    """UTIL must not stay empty for 5 minutes after an uplink returns."""
+    async def run():
+        m, _ = make(tmp_path)
+        asked = []
+        m.poll_request = asked.append
+        m.apply_snapshot("CORE", snap())
+        m.apply_snapshot("F1-SW1", snap(uplink("down"), pc()))
+        m.apply_status("F1-SW1", {"uptime": 200, "status": {61: ("up", "up"), 5: ("up", "up")}})
+        assert m.devices["F1-SW1"].ports[61].oper == "up"
+        assert "F1-SW1" in asked
     asyncio.run(run())

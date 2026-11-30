@@ -121,12 +121,36 @@ def test_parent_recovers_child_still_down_becomes_disaster(tmp_path):
         m.apply_snapshot("DIST", {"sysname": "DIST", "sysdescr": "Cisco", "uptime": 200,
                                   "ports": [port(1, "Gi1/0/49"), port(2, "Gi1/0/1"), port(3, "Gi1/0/50")]})
         state.update(m=m, n=n)
+        # path is back: no instant Disaster (QA: a 0-second false "Switch DOWN")
+        assert m.active["ACC|*"]["severity"] == "info"
+        assert "ACC" in m.polls                           # re-read at once
+        fail(m, "ACC")                                    # fresh failures after the path returned
+        state.update(m=m, n=n)
     run(body)
     m, n = state["m"], state["n"]
     assert "DIST|*" not in m.active
     assert m.active["ACC|*"]["severity"] == "critical"   # now it is a real problem of its own
-    assert "ACC" in m.polls                               # and is re-read at once
     assert ("ACC|*", True) not in n.sent                  # no false "RECOVERED"
+
+
+def test_parent_recovers_child_answers_never_a_disaster(tmp_path):
+    state = {}
+
+    async def body():
+        m, n = make(tmp_path)
+        fail(m, "DIST")
+        fail(m, "ACC")
+        m.apply_snapshot("DIST", {"sysname": "DIST", "sysdescr": "Cisco", "uptime": 200,
+                                  "ports": [port(1, "Gi1/0/49"), port(2, "Gi1/0/1"), port(3, "Gi1/0/50")]})
+        m.apply_poll_failure("ACC", "No SNMP response received before timeout", "timeout")   # one slow answer
+        m.apply_snapshot("ACC", {"sysname": "ACC", "sysdescr": "Cisco", "uptime": 200, "ports": [port(1, "Gi1/0/49")]})
+        state.update(m=m, n=n)
+    run(body)
+    m, n = state["m"], state["n"]
+    assert not m.active
+    rows = m.db.alarm_history(50)
+    assert not [r for r in rows if r["key"] == "ACC|*" and r["severity"] == "critical"]
+    assert not [k for k, rec in n.sent if k == "ACC|*"]
 
 
 def test_redundant_uplink_keeps_the_alarm(tmp_path):

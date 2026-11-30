@@ -190,7 +190,7 @@ def test_inventory_baseline_new_and_moved(tmp_path):
     m = make_monitor(tmp_path)
     m.apply_snapshot("CORE", snap())
     m.apply_snapshot("F1-SW1", snap(up(), pc(5), pc(6)))
-    inv = Inventory(m.db, m, InventoryCfg())
+    inv = Inventory(m.db, m, InventoryCfg(learning_hours=0))
     inv.apply("F1-SW1", [("00:1b:00:00:00:01", 10, 5), ("00:1b:00:00:00:99", 10, 61)], [])   # 2nd is on the uplink
     assert inv.count() == 1                                        # MACs on uplinks are ignored
     assert inv.recent_new() == []                                  # first scan = baseline, no alerts
@@ -298,7 +298,9 @@ def test_report_merges_both_ends_of_a_link(tmp_path):
     for key, dev, port in (("CORE|Te1/0/1", "CORE", "Te1/0/1"), ("F1-SW1|Te1/1/1", "F1-SW1", "Te1/1/1")):
         a = m.db.raise_alarm(key, dev, port, "critical", "down")
         m.db.execute("UPDATE alarms SET raised_ts=?, cleared_ts=? WHERE id=?", (now - 3600, now - 3000, a["id"]))
+    m.db.execute("UPDATE meta SET value=? WHERE key='monitoring_since'", (str(now - 10 * 86400),))
     r = reports.build(m, None, "day", now=now)
+    assert r["full_period"]
     link = r["links"][0]
     assert link["outages"] == 1 and link["downtime_s"] == 600            # counted once, not twice
     assert link["availability"] == pytest.approx(100 * (1 - 600 / 86400), abs=0.001)
@@ -432,3 +434,33 @@ def test_verify_api(client):
     assert client.get("/api/verify").json() == {"enabled": False}     # no lifespan in this test
     r = client.post("/api/verify", headers={"X-Requested-With": "netmon"})
     assert r.status_code == 403                                       # admins only
+
+
+def test_report_uses_only_monitored_time(tmp_path):
+    m = make_monitor(tmp_path)
+    m.db.upsert_link("CORE", "Te1/0/1", "F1-SW1", "Te1/1/1")
+    now = time.time()
+    m.db.execute("UPDATE meta SET value=? WHERE key='monitoring_since'", (str(now - 1800),))   # 30 minutes
+    a = m.db.raise_alarm("CORE|Te1/0/1", "CORE", "Te1/0/1", "critical", "down")
+    m.db.execute("UPDATE alarms SET raised_ts=?, cleared_ts=? WHERE id=?", (now - 600, now - 420, a["id"]))
+    w = m.db.raise_alarm("CORE|*", "CORE", None, "warning", "SNMP not answering on CORE (ping OK)")
+    m.db.execute("UPDATE alarms SET raised_ts=?, cleared_ts=? WHERE id=?", (now - 300, now - 200, w["id"]))
+    r = reports.build(m, None, "week", now=now)
+    assert not r["full_period"] and r["monitored_s"] == 1800
+    assert r["links"][0]["availability"] == pytest.approx(90.0, abs=0.01)    # 3 min of 30, not of 7 days
+    assert r["summary"]["warnings"] == {"snmp": 1}                            # not "*"
+
+
+def test_new_devices_learning_period(tmp_path):
+    m = make_monitor(tmp_path)
+    m.apply_snapshot("CORE", snap())
+    m.apply_snapshot("F1-SW1", snap(up(), pc(5), pc(6)))
+    inv = Inventory(m.db, m, InventoryCfg(learning_hours=24))
+    inv.apply("F1-SW1", [], [])                                    # empty scan does not end the baseline
+    for i in range(30):                                            # first day: everything is baseline
+        inv.apply("F1-SW1", [(f"00:1b:00:00:01:{i:02x}", 10, 5 + i % 2)], [])
+    assert inv.count() == 30 and inv.recent_new() == []
+    assert not any("New device" in e["message"] for e in m.db.recent_events(200))
+    m.db.execute("UPDATE meta SET value=? WHERE key='monitoring_since'", (str(time.time() - 25 * 3600),))
+    inv.apply("F1-SW1", [("00:1b:00:00:02:01", 10, 5)], [])       # after the learning day: real "new"
+    assert [r["mac"] for r in inv.recent_new()] == ["00:1b:00:00:02:01"]

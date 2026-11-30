@@ -147,7 +147,19 @@ broken (the switch above it is down, or that switch's port towards it is down), 
 **Information** problem "unreachable behind F1-DIST is down" instead of its own Disaster, and
 no email/Teams message. Only the real cause alarms. A switch with a second working uplink is
 never hidden. When the upstream switch comes back, NetMon reads the switches behind it at
-once; any that are still silent become a Disaster of their own.
+once. A switch behind it keeps its Information problem until fresh readings *after* the path
+came back also fail (the normal failure threshold), so a switch that simply needed a few
+seconds never shows a 0-second Disaster.
+
+**One cable, one alarm.** When both ends of a learned link report down (e.g. `F1-SW1 Te1/1/1`
+and `CORE Te1/0/1`), NetMon opens a single problem "Link down: F1-SW1 Te1/1/1 ⇄ CORE Te1/0/1"
+and attaches the other end to it. The problem closes only when no end of the link is down.
+
+**Other rules:** "Errors increasing" shows the errors of the last poll and the total since the
+problem started, and closes after 3 clean polls. The availability report counts only the time
+NetMon was actually monitoring (it says so when that is shorter than the requested period).
+"New device" alerts are quiet for the first `inventory.learning_hours` (default 24) while
+NetMon learns the MAC addresses that are already there.
 
 ### Verify: proof that NetMon shows the truth
 

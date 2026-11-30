@@ -28,14 +28,19 @@ def build(monitor, history, rng: str = "week", now: float | None = None) -> dict
         raise ValueError("range must be day, week or month")
     now = now or time.time()
     start, end = now - RANGES[rng], now
-    span = end - start
+    # only the time NetMon was actually monitoring counts (no 99.9% from 30 minutes of data)
+    since = monitor.db.monitoring_since()
+    start = max(start, since)
+    span = max(end - start, 1.0)
     alarms = monitor.db.alarms_between(start, end)
 
     by_key: dict[str, list] = {}
     warnings: dict[str, int] = {}
     for a in alarms:
         if a["severity"] == "warning":
-            kind = a["key"].split("|")[-1].lstrip("#").split(":")[0]     # cpu, mem, temp, fan, psu, poe, util, err
+            last = a["key"].split("|")[-1]
+            # cpu, mem, temp, fan, psu, poe, loss, rtt, util, err; "|*" warning = SNMP not answering
+            kind = "snmp" if last == "*" else last.lstrip("#").split(":")[0]
             warnings[kind] = warnings.get(kind, 0) + 1
             continue
         iv = _clip(a, start, end)
@@ -79,6 +84,7 @@ def build(monitor, history, rng: str = "week", now: float | None = None) -> dict
     total_down = merge([iv for k, v in by_key.items() for iv in v])
     return {
         "range": rng, "start": start, "end": end, "generated": now,
+        "requested_s": RANGES[rng], "monitored_s": round(span), "full_period": start <= now - RANGES[rng] + 1,
         "summary": {
             "switches": len(monitor.devices),
             "links": len(links),

@@ -109,6 +109,7 @@ class InventoryCfg:
     enabled: bool = True                     # MAC / ARP tables for "where is this device?"
     interval_seconds: int = 300
     new_device_events: bool = True
+    learning_hours: float = 24               # MACs seen in the first hours of monitoring are the baseline, not "new"
 
 
 @dataclass

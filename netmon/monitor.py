@@ -82,6 +82,7 @@ class DeviceState:
     last_error: str = ""
     error_kind: str = ""                       # timeout | auth | snmp (ping OK) | error
     ping: dict | None = None                   # {"loss", "rtt", "ts", "received", "sent"}
+    path_restored: bool = False                # its upstream came back: wait for fresh readings
     sysname: str = ""
     sysdescr: str = ""
     uptime: int = 0                  # seconds
@@ -112,6 +113,7 @@ def _is_down(oper: str) -> bool:
 
 
 SYSUPTIME_WRAP = 2 ** 32 // 100      # sysUpTime (TimeTicks) wraps after ~497 days
+ERR_CLEAN_POLLS = 3                  # clean full refreshes before an "errors increasing" problem closes
 
 
 class Monitor:
@@ -128,11 +130,14 @@ class Monitor:
         self.confirm_request = lambda name: None   # re-read a switch after confirm_delay (scheduler)
         # port changes seen but not yet confirmed: "dev|ifindex" -> {admin, oper, count, since, source}
         self._pending: dict[str, dict] = {}
+        # far end of a link whose near end already has the alarm: "dev|port" -> primary alarm key
+        self._aliases: dict[str, str] = {}
         self._tasks: set[asyncio.Task] = set()
         self.history = None                        # history.History
         self.panels = None                         # patchpanels.PatchPanels
         self._over: dict[str, int] = {}            # consecutive polls above a threshold
         self._clean: dict[str, int] = {}           # consecutive clean polls (errors)
+        self._err_total: dict[str, int] = {}       # errors counted since an "errors increasing" problem opened
 
     def add_device(self, dev: Device):
         self.devices[dev.name] = DeviceState(cfg=dev)
@@ -246,7 +251,7 @@ class Monitor:
         name, key = dev.cfg.name, f"{dev.cfg.name}|{p.name}"
         if p.admin != "up" and old_admin == "up":
             self._event("info", name, p.name, f"{self._port_label(p)} administratively shut down")
-            self._clear(key, f"{p.name} was shut down by an admin")
+            self._clear_port(key, f"{p.name} was shut down by an admin")
             return
         if p.admin != "up":
             return
@@ -259,17 +264,71 @@ class Monitor:
                 return
             if important or (self.cfg.alerts.alert_on == "all" and p.seen_up):
                 self._event("critical", name, p.name, f"LINK DOWN {self._port_label(p)} [{source}]")
-                self._raise(key, name, p.name, "critical", f"Link down: {name} {self._port_label(p)}")
+                self._raise_port(dev, p)
                 self._recheck_dependents()
             else:
                 self._event("info", name, p.name, f"{self._port_label(p)} went down [{source}]")
         elif _is_up(p.oper) and not _is_up(old_oper):
-            if key in self.active:
+            if key in self.active or key in self._aliases:
                 self._event("recovery", name, p.name, f"LINK UP {self._port_label(p)} [{source}]")
-                self._clear(key, f"{name} {p.name} is back up")
+                self._clear_port(key, f"{name} {p.name} is back up")
                 self._recheck_dependents()
             else:
                 self._event("info", name, p.name, f"{self._port_label(p)} came up [{source}]")
+
+    # ------------------------------------------------------------------ one alarm per link
+    def _link_peer(self, device: str, port: str) -> tuple[str, str] | None:
+        for l in self.db.links():
+            if (l["a_device"], l["a_port"]) == (device, port):
+                return l["b_device"], l["b_port"]
+            if (l["b_device"], l["b_port"]) == (device, port):
+                return l["a_device"], l["a_port"]
+        return None
+
+    def port_alarmed(self, device: str, port: str) -> bool:
+        key = f"{device}|{port}"
+        return key in self.active or key in self._aliases
+
+    def _raise_port(self, dev: DeviceState, p: Port):
+        """Link-down alarm. When the other end of the same link is already alarmed, this end
+        joins that alarm instead of opening a second problem for the same cable."""
+        name, key = dev.cfg.name, f"{dev.cfg.name}|{p.name}"
+        if key in self.active or key in self._aliases:
+            return
+        peer = self._link_peer(name, p.name)
+        if peer:
+            pkey = f"{peer[0]}|{peer[1]}"
+            primary = self._aliases.get(pkey, pkey)
+            alarm = self.active.get(primary)
+            if alarm:
+                self._aliases[key] = primary
+                alarm["also"] = sorted(set(alarm.get("also") or []) | {key})
+                self._publish({"type": "alarm_updated", "data": alarm})
+                return
+        msg = f"Link down: {name} {self._port_label(p)}"
+        if peer:
+            msg += f" ⇄ {peer[0]} {peer[1]}"
+        self._raise(key, name, p.name, "critical", msg)
+
+    def _clear_port(self, key: str, message: str):
+        """A link end is up again. The link's alarm closes when no end of it is still down."""
+        if key in self._aliases:
+            primary = self._aliases.pop(key)
+            alarm = self.active.get(primary)
+            if alarm and key in (alarm.get("also") or []):
+                alarm["also"] = [k for k in alarm["also"] if k != key]
+            return
+        if key not in self.active:
+            return
+        still_down = [k for k, v in self._aliases.items() if v == key]
+        self._clear(key, message)
+        for k in still_down:                      # the other end did not come back: it keeps an alarm
+            del self._aliases[k]
+            dname, pname = k.split("|", 1)
+            d = self.devices.get(dname)
+            p = d.port_by_name(pname) if d else None
+            if p is not None and p.admin == "up" and _is_down(p.oper):
+                self._raise_port(d, p)
 
     def _raise(self, key, device, port, severity, message):
         if key in self.active:
@@ -379,6 +438,7 @@ class Monitor:
         dev.fail_count = 0
         dev.last_error = ""
         dev.error_kind = ""
+        dev.path_restored = False
         dev.last_status = now
         if was_down:
             self._event("recovery", dev.cfg.name, None, "Device is reachable again")
@@ -496,9 +556,9 @@ class Monitor:
             # a PC switched off overnight is not a failure; only a port going down is.
             link_ports = self._link_ports()
             for p in dev.ports.values():
-                if p.admin == "up" and _is_down(p.oper) and self._is_critical(dev, p, link_ports, use_all=False):
-                    self._raise(f"{name}|{p.name}", name, p.name, "critical",
-                                f"Link down: {name} {self._port_label(p)}")
+                if p.admin == "up" and _is_down(p.oper) and self._is_critical(dev, p, link_ports, use_all=False) \
+                        and not self.port_alarmed(name, p.name):
+                    self._raise_port(dev, p)
                     self._event("critical", name, p.name, f"LINK DOWN {self._port_label(p)} (found at start-up)")
             # and clear stale alarms from a previous run that are fine now
             for key, alarm in list(self.active.items()):
@@ -506,7 +566,7 @@ class Monitor:
                     p = dev.port_by_name(alarm["port"])
                     if (p is None or not _is_down(p.oper) or p.admin != "up"
                             or not self._is_critical(dev, p, link_ports, use_all=False)):
-                        self._clear(key, "resolved while monitor was offline, or no longer an important port")
+                        self._clear_port(key, "resolved while monitor was offline, or no longer an important port")
         self._publish_device(dev)
 
     # ------------------------------------------------------------------ health & port checks
@@ -580,18 +640,28 @@ class Monitor:
             key = f"{name}|{p.name}|err"
             if delta >= t.errors_per_poll or crc_delta >= t.errors_per_poll:
                 self._clean.pop(key, None)
+                total = self._err_total[key] = self._err_total.get(key, 0) + max(delta, crc_delta)
+                crc_txt = f", CRC +{crc_delta}" if crc_delta else ""
+                msg = (f"Errors increasing on {name} {self._port_label(p)}: +{max(delta, crc_delta)} in the last poll"
+                       f"{crc_txt}, +{total} since the problem started (cable/SFP/duplex?)")
                 if key not in self.active:
-                    crc_txt = f", CRC +{crc_delta}" if crc_delta else ""
-                    msg = (f"Errors increasing on {name} {self._port_label(p)}: +{max(delta, crc_delta)} since last poll"
-                           f"{crc_txt} (cable/SFP/duplex?)")
                     self._event("warning", name, p.name, msg)
                     self._raise(key, name, p.name, "warning", msg)
+                else:                                   # keep the count in the problem up to date
+                    alarm = self.active[key]
+                    alarm["message"] = msg
+                    self.db.update_alarm_message(alarm["id"], msg)
+                    self._publish({"type": "alarm_updated", "data": alarm})
             elif key in self.active:
+                # errors stopped: close after ERR_CLEAN_POLLS clean polls (15 min at the default 5-min refresh)
                 self._clean[key] = self._clean.get(key, 0) + 1
-                if self._clean[key] >= 10:
+                if self._clean[key] >= ERR_CLEAN_POLLS:
                     self._clean.pop(key)
+                    self._err_total.pop(key, None)
                     self._event("recovery", name, p.name, f"No new errors on {name} {p.name}")
                     self._clear(key, "errors stopped")
+            else:
+                self._err_total.pop(key, None)
 
     def _ping_ok(self, dev: DeviceState) -> bool:
         """The switch answered ping recently (so it is alive even if SNMP is not)."""
@@ -606,7 +676,13 @@ class Monitor:
         if kind == "timeout" and self._ping_ok(dev):
             kind = "snmp"                      # alive on the network, only SNMP is not answering
         dev.error_kind = kind
-        if dev.fail_count >= self.cfg.fail_threshold and dev.reachable is not False:
+        if dev.path_restored and dev.fail_count >= self.cfg.fail_threshold:
+            # still silent after its upstream came back: now it is a problem of its own
+            dev.path_restored = False
+            self._clear(f"{name}|*", "dependency changed", quiet=True)
+            self._raise_unreachable(dev, error)
+            self._publish_device(dev)
+        elif dev.fail_count >= self.cfg.fail_threshold and dev.reachable is not False:
             dev.reachable = False
             self._raise_unreachable(dev, error)
             self._publish_device(dev)
@@ -670,11 +746,19 @@ class Monitor:
                 continue
             alarm = self.active.get(f"{d.cfg.name}|*")
             blocked = self._blocked_by(d.cfg.name)
-            if alarm and (alarm["severity"] == "info") != bool(blocked):
+            if not alarm:
+                continue
+            if blocked and alarm["severity"] != "info":
                 self._clear(f"{d.cfg.name}|*", "dependency changed", quiet=True)
                 self._raise_unreachable(d, d.last_error or "")
-                if not blocked:
-                    self.poll_request(d.cfg.name)   # the path is back: read it now, it may be fine
+            elif not blocked and alarm["severity"] == "info" and not d.path_restored:
+                # The path is back. Do NOT call it a Disaster yet: the old failures were caused by
+                # the upstream problem. Keep the information problem, start counting failures
+                # again and read the switch now; only fresh failures make it a problem of its own.
+                d.path_restored = True
+                d.fail_count = 0
+                self._event("info", d.cfg.name, None, "Path to the switch is back, checking it again")
+                self.poll_request(d.cfg.name)
 
     def _raise_unreachable(self, dev: DeviceState, error: str):
         name, kind = dev.cfg.name, dev.error_kind
@@ -754,6 +838,8 @@ class Monitor:
                 if not _is_up(p.oper):
                     p.in_bps = p.out_bps = 0.0
                     p.util = None
+                elif not _is_up(old_oper):
+                    self.poll_request(name)     # traffic and UTIL need a full reading now, not in 5 min
                 self._port_changed(dev, p, old_oper, old_admin, source)
                 changed = True
         if changed:

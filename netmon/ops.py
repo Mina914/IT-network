@@ -100,7 +100,7 @@ def latest(monitor, device: str | None = None) -> list[dict]:
             if p.admin != "up":
                 state, ok = "admin down", True
             else:
-                state, ok = p.oper, p.oper == "up" or f"{dev.cfg.name}|{p.name}" not in monitor.active
+                state, ok = p.oper, p.oper == "up" or not monitor.port_alarmed(dev.cfg.name, p.name)
             items.append(_item(dev, "Interfaces", f"{label}: status", state, ts=status_ts, ok=ok, port=p.name,
                                raw=p.last_change))
             if p.oper == "up":
