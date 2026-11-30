@@ -139,7 +139,9 @@ def _read_password_file(name_or_path: str) -> Secret:
         st = p.stat()
     except OSError:
         raise SecretsError(f"database password file {p} is missing or unreadable") from None
-    if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+    # POSIX permission bits only mean something on Linux/macOS. On Windows they are
+    # always reported as 0o666, so the file's NTFS ACL is the control there.
+    if os.name != "nt" and st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise SecretsError(f"database password file {p} is readable by group/others; chmod 600 it")
     value = p.read_text().strip()
     if not value:

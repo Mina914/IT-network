@@ -251,12 +251,14 @@ class Monitor:
             if self._is_critical(dev, p):
                 self._event("critical", name, p.name, f"LINK DOWN {self._port_label(p)} [{source}]")
                 self._raise(key, name, p.name, "critical", f"Link down: {name} {self._port_label(p)}")
+                self._recheck_dependents()
             else:
                 self._event("info", name, p.name, f"{self._port_label(p)} went down [{source}]")
         elif _is_up(p.oper) and not _is_up(old_oper):
             if key in self.active:
                 self._event("recovery", name, p.name, f"LINK UP {self._port_label(p)} [{source}]")
                 self._clear(key, f"{name} {p.name} is back up")
+                self._recheck_dependents()
             else:
                 self._event("info", name, p.name, f"{self._port_label(p)} came up [{source}]")
 
@@ -266,16 +268,17 @@ class Monitor:
         alarm = self.db.raise_alarm(key, device, port, severity, message)
         self.active[key] = alarm
         self._publish({"type": "alarm_raised", "data": alarm})
-        if severity == "critical" or self.cfg.alerts.notify_warnings:
+        if severity == "critical" or (severity == "warning" and self.cfg.alerts.notify_warnings):
             self._spawn(self._notify_later(alarm))
 
-    def _clear(self, key, message):
+    def _clear(self, key, message, quiet=False):
+        """quiet: the alarm is being replaced (reason changed), so no "RECOVERED" message."""
         alarm = self.active.pop(key, None)
         if not alarm:
             return
         alarm = self.db.clear_alarm(alarm["id"])
         self._publish({"type": "alarm_cleared", "data": alarm})
-        if alarm["notified"] and self.cfg.alerts.send_recovery:
+        if alarm["notified"] and self.cfg.alerts.send_recovery and not quiet:
             self._spawn(self.notifier.send(alarm, self._context(alarm), recovered=True))
 
     async def _notify_later(self, alarm):
@@ -371,6 +374,7 @@ class Monitor:
         if was_down:
             self._event("recovery", dev.cfg.name, None, "Device is reachable again")
             self._clear(f"{dev.cfg.name}|*", f"{dev.cfg.name} is reachable again")
+            self._recheck_dependents()
 
     def _check_reboot(self, dev: DeviceState, uptime: int | None):
         """sysUpTime going backwards means the switch restarted (unless the counter wrapped)."""
@@ -570,9 +574,78 @@ class Monitor:
         else:
             self._publish({"type": "device", "data": self.device_dict(dev)})
 
+    # ------------------------------------------------------------------ dependencies
+    def _parents(self, name: str) -> dict[str, str]:
+        """Upstream neighbours of a switch: {parent device: parent's port facing this switch}.
+        Learned links are walked outwards from the core switches (like Zabbix trigger
+        dependencies, but built from CDP instead of by hand)."""
+        links = self.db.links()
+        cores = [d for d, s in self.devices.items() if s.cfg.role == "core"]
+        if not cores or name in cores:
+            return {}
+        dist = {c: 0 for c in cores}
+        frontier = list(cores)
+        while frontier:
+            nxt = []
+            for l in links:
+                for a, b in ((l["a_device"], l["b_device"]), (l["b_device"], l["a_device"])):
+                    if a in frontier and b in self.devices and b not in dist:
+                        dist[b] = dist[a] + 1
+                        nxt.append(b)
+            frontier = nxt
+        if name not in dist:
+            return {}
+        out = {}
+        for l in links:
+            for (me, _), (other, oport) in (((l["a_device"], l["a_port"]), (l["b_device"], l["b_port"])),
+                                             ((l["b_device"], l["b_port"]), (l["a_device"], l["a_port"]))):
+                if me == name and dist.get(other, 1 << 30) < dist[name]:
+                    out[other] = oport
+        return out
+
+    def _blocked_by(self, name: str) -> str | None:
+        """Why this switch cannot be reached because of a problem closer to the core, or None.
+        Only when EVERY upstream path is broken (a switch with two uplinks is not hidden
+        by one of them failing)."""
+        parents = self._parents(name)
+        if not parents:
+            return None
+        reasons = []
+        for pname, pport in parents.items():
+            pdev = self.devices[pname]
+            if pdev.reachable is False and pdev.error_kind != "snmp":
+                reasons.append(f"{pname} is down")
+                continue
+            p = pdev.port_by_name(pport)
+            if p is not None and (_is_down(p.oper) or p.admin != "up"):
+                reasons.append(f"{pname} {pport} is down")
+                continue
+            return None
+        return ", ".join(reasons)
+
+    def _recheck_dependents(self):
+        """A switch or uplink changed state: switches behind it may now be (or no longer be)
+        hidden by it. Their open 'unreachable' alarm is replaced quietly."""
+        for d in self.devices.values():
+            if d.reachable is not False or d.error_kind in ("snmp", "auth"):
+                continue
+            alarm = self.active.get(f"{d.cfg.name}|*")
+            blocked = self._blocked_by(d.cfg.name)
+            if alarm and (alarm["severity"] == "info") != bool(blocked):
+                self._clear(f"{d.cfg.name}|*", "dependency changed", quiet=True)
+                self._raise_unreachable(d, d.last_error or "")
+                if not blocked:
+                    self.poll_request(d.cfg.name)   # the path is back: read it now, it may be fine
+
     def _raise_unreachable(self, dev: DeviceState, error: str):
         name, kind = dev.cfg.name, dev.error_kind
         host = f"{name} ({dev.cfg.host})"
+        blocked = self._blocked_by(name) if kind not in ("snmp", "auth") else None
+        if blocked:
+            # not a problem of its own: no Disaster, no email/Teams (Zabbix "dependent trigger")
+            self._event("info", name, None, f"Device unreachable because {blocked} ({error})")
+            self._raise(f"{name}|*", name, None, "info", f"{host} unreachable behind {blocked}")
+            return
         why, severity, msg = {
             "timeout": (f"no SNMP answer after {dev.fail_count} attempts"
                         + (" and no ping reply" if dev.ping else ""), "critical",
@@ -585,6 +658,7 @@ class Monitor:
         }.get(kind, (error, "critical", f"Switch unreachable: {host}"))
         self._event(severity, name, None, f"Device unreachable: {why} ({error})")
         self._raise(f"{name}|*", name, None, severity, msg)
+        self._recheck_dependents()
 
     def apply_ping(self, name: str, res: dict):
         """Result of an ICMP check: {"loss": %, "rtt": ms|None, "sent", "received"}."""
@@ -609,7 +683,7 @@ class Monitor:
             kind = "snmp" if loss < 100 else "timeout"
             if kind != dev.error_kind:
                 dev.error_kind = kind
-                self._clear(f"{name}|*", "reason changed")
+                self._clear(f"{name}|*", "reason changed", quiet=True)
                 self._raise_unreachable(dev, dev.last_error)
         self._publish({"type": "device", "data": self.device_dict(dev)})
 
@@ -719,6 +793,8 @@ class Monitor:
             "pending": sum(1 for k in self._pending if k.startswith(dev.cfg.name + "|")),
             "last_error": dev.last_error,
             "error_kind": dev.error_kind,
+            "blocked_by": (self._blocked_by(dev.cfg.name)
+                           if dev.reachable is False and dev.error_kind not in ("snmp", "auth") else None),
             "ping": dev.ping,
             "sysname": dev.sysname,
             "sysdescr": dev.sysdescr,

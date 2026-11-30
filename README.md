@@ -129,6 +129,17 @@ Test with `curl -X POST http://localhost:8080/api/test-notify`.
 
 To get the same results as before (every change at once), set `polling.confirm_polls: 1`.
 
+### Dependencies: one root cause, one alarm
+
+Like Zabbix trigger dependencies, but learned from CDP instead of configured by hand. NetMon
+walks the learned links outwards from the `core` switches, so it knows which switch each
+switch hangs from. When a switch stops answering because **every** path to the core is
+broken (the switch above it is down, or that switch's port towards it is down), it gets an
+**Information** problem "unreachable behind F1-DIST is down" instead of its own Disaster, and
+no email/Teams message. Only the real cause alarms. A switch with a second working uplink is
+never hidden. When the upstream switch comes back, NetMon reads the switches behind it at
+once; any that are still silent become a Disaster of their own.
+
 ### Problems and Latest data (Zabbix-style)
 
 - **`/problems`**: every problem with a Zabbix-style severity (Disaster, High, Average,

@@ -173,6 +173,7 @@ def test_apply_secrets_requires_every_device(tmp_path):
         apply_secrets(cfg, Empty())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits are not used on Windows")
 def test_password_file_permissions(tmp_path, monkeypatch):
     f = tmp_path / "netmon-db-password"
     f.write_text("mock-db-password\n")

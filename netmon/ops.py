@@ -12,6 +12,8 @@ LEVELS = ["disaster", "high", "average", "warning", "information"]
 
 def problem_level(alarm: dict) -> str:
     key, sev = alarm["key"], alarm["severity"]
+    if sev == "info":
+        return "information"                                         # behind a failed switch/uplink
     if key.endswith("|*"):
         return "disaster" if sev == "critical" else "average"      # switch down / only SNMP down
     if "|#" in key:                                                  # switch health / ping
