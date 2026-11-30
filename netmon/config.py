@@ -119,6 +119,17 @@ class HistoryCfg:
 
 
 @dataclass
+class PingCfg:
+    """ICMP availability, like Zabbix icmpping / icmppingloss / icmppingsec."""
+    enabled: bool = True
+    interval_seconds: int = 60
+    count: int = 3                           # echo requests per check
+    timeout_seconds: float = 1.0
+    loss_warning_percent: float = 20         # warning when loss stays at/above this for 2 checks
+    rtt_warning_ms: float = 100              # warning when the average reply time stays above this
+
+
+@dataclass
 class BrandingCfg:
     name: str = "NetMon"
     subtitle: str = "Building network monitor"
@@ -155,6 +166,7 @@ class Config:
     thresholds: Thresholds = field(default_factory=Thresholds)
     inventory: InventoryCfg = field(default_factory=InventoryCfg)
     history: HistoryCfg = field(default_factory=HistoryCfg)
+    ping: PingCfg = field(default_factory=PingCfg)
     patch_panels_csv: str = ""
     branding: BrandingCfg = field(default_factory=BrandingCfg)
     alerts: AlertsCfg = field(default_factory=AlertsCfg)
@@ -204,6 +216,10 @@ def load_config(path: str | Path) -> Config:
     cfg.thresholds = _dc(Thresholds, raw.get("thresholds"), "thresholds")
     cfg.inventory = _dc(InventoryCfg, raw.get("inventory"), "inventory")
     cfg.history = _dc(HistoryCfg, raw.get("history"), "history")
+    cfg.ping = _dc(PingCfg, raw.get("ping"), "ping")
+    if not 1 <= int(cfg.ping.count) <= 10 or int(cfg.ping.interval_seconds) < 10 \
+            or not 0.2 <= float(cfg.ping.timeout_seconds) <= 5:
+        raise ValueError("ping: count 1-10, interval_seconds >= 10, timeout_seconds 0.2-5")
     cfg.patch_panels_csv = raw.get("patch_panels_csv", "") or ""
     cfg.branding = _dc(BrandingCfg, raw.get("branding"), "branding")
     b = cfg.branding

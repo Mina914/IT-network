@@ -412,7 +412,7 @@
             <div class="sw ${d.status}" data-dev="${esc(d.name)}" tabindex="0">
               <div class="sw-head"><span class="sw-name">${esc(d.name)}</span><span class="sw-ip">${esc(d.host)}</span></div>
               <div class="sw-meta">
-                <span>${d.status === "down" ? (d.error_kind === "auth" ? "⛔ SNMP LOGIN REJECTED" : "⛔ UNREACHABLE") : d.stale ? `⚠ no fresh reading for ${fmtDur(Date.now() / 1000 - d.last_verified)}` : d.status === "unknown" ? "⏳ waiting for first poll" : `${d.ports_up}/${d.ports_total} ports up`}</span>
+                <span>${d.status === "down" ? (d.error_kind === "auth" ? "⛔ SNMP LOGIN REJECTED" : d.error_kind === "snmp" ? "⚠ SNMP NOT ANSWERING (ping OK)" : d.ping ? "⛔ DOWN (no ping, no SNMP)" : "⛔ UNREACHABLE") : d.stale ? `⚠ no fresh reading for ${fmtDur(Date.now() / 1000 - d.last_verified)}` : d.status === "unknown" ? "⏳ waiting for first poll" : `${d.ports_up}/${d.ports_total} ports up`}</span>
                 ${d.pending ? `<span title="Change seen, waiting for SNMP to confirm it">⏳ confirming ${d.pending}</span>` : ""}
                 ${al ? `<span style="color:var(--down)">${al} alarm${al > 1 ? "s" : ""}</span>` : ""}
                 ${d.uptime ? `<span>up ${fmtDur(d.uptime)}</span>` : ""}
@@ -487,6 +487,7 @@
       h.psus ? chip("Power", stTxt[h.psuState], h.psuState !== "ok" ? "err" : "") : "",
       h.poe ? chip("PoE", `${Math.round(h.poe.used_w)} / ${Math.round(h.poe.budget_w)} W`, 100 * h.poe.used_w / h.poe.budget_w >= (S.thresholds.poe_budget_percent || 90) ? "err" : "") : "",
       d.info && d.info.location ? chip("Location", d.info.location) : "",
+      d.ping ? chip("Ping", d.ping.loss >= 100 ? "no reply" : `${d.ping.rtt != null ? d.ping.rtt + " ms" : "OK"}${d.ping.loss ? ` · ${d.ping.loss}% loss` : ""}`, d.ping.loss ? "err" : "") : "",
       chip("Verified", ago(d.last_verified), d.stale ? "err" : ""),
       chip("Full refresh", ago(d.last_poll)),
       d.pending ? chip("Confirming", `${d.pending} port change${d.pending > 1 ? "s" : ""}`) : "",

@@ -77,7 +77,8 @@ class DeviceState:
     last_poll: float | None = None             # last successful FULL refresh
     last_status: float | None = None           # last successful reading of any kind (full or light)
     last_error: str = ""
-    error_kind: str = ""                       # timeout | auth | error
+    error_kind: str = ""                       # timeout | auth | snmp (ping OK) | error
+    ping: dict | None = None                   # {"loss", "rtt", "ts", "received", "sent"}
     sysname: str = ""
     sysdescr: str = ""
     uptime: int = 0                  # seconds
@@ -549,24 +550,68 @@ class Monitor:
                     self._event("recovery", name, p.name, f"No new errors on {name} {p.name}")
                     self._clear(key, "errors stopped")
 
+    def _ping_ok(self, dev: DeviceState) -> bool:
+        """The switch answered ping recently (so it is alive even if SNMP is not)."""
+        pg = dev.ping
+        return bool(pg and pg["loss"] < 100 and time.time() - pg["ts"] < 3 * self.cfg.ping.interval_seconds + 30)
+
     def apply_poll_failure(self, name: str, error: str, kind: str = "error"):
         """kind: timeout (no answer), auth (SNMPv3 user/keys rejected) or error."""
         dev = self.devices[name]
         dev.fail_count += 1
         dev.last_error = error
+        if kind == "timeout" and self._ping_ok(dev):
+            kind = "snmp"                      # alive on the network, only SNMP is not answering
         dev.error_kind = kind
         if dev.fail_count >= self.cfg.fail_threshold and dev.reachable is not False:
             dev.reachable = False
-            why = {"timeout": f"no SNMP answer after {dev.fail_count} attempts",
-                   "auth": "the switch rejected the SNMPv3 credentials (check user/keys, not the network)",
-                   }.get(kind, error)
-            self._event("critical", name, None, f"Device unreachable: {why} ({error})")
-            self._raise(f"{name}|*", name, None, "critical",
-                        f"Switch unreachable: {name} ({dev.cfg.host})" if kind != "auth" else
-                        f"SNMP login rejected by {name} ({dev.cfg.host})")
+            self._raise_unreachable(dev, error)
             self._publish_device(dev)
         else:
             self._publish({"type": "device", "data": self.device_dict(dev)})
+
+    def _raise_unreachable(self, dev: DeviceState, error: str):
+        name, kind = dev.cfg.name, dev.error_kind
+        host = f"{name} ({dev.cfg.host})"
+        why, severity, msg = {
+            "timeout": (f"no SNMP answer after {dev.fail_count} attempts"
+                        + (" and no ping reply" if dev.ping else ""), "critical",
+                        f"Switch DOWN: {host}" if dev.ping else f"Switch unreachable: {host}"),
+            "snmp": (f"no SNMP answer after {dev.fail_count} attempts, but ping is OK "
+                     f"(check SNMP service, ACL or CPU)", "warning",
+                     f"SNMP not answering on {host} (ping OK)"),
+            "auth": ("the switch rejected the SNMPv3 credentials (check user/keys, not the network)",
+                     "critical", f"SNMP login rejected by {host}"),
+        }.get(kind, (error, "critical", f"Switch unreachable: {host}"))
+        self._event(severity, name, None, f"Device unreachable: {why} ({error})")
+        self._raise(f"{name}|*", name, None, severity, msg)
+
+    def apply_ping(self, name: str, res: dict):
+        """Result of an ICMP check: {"loss": %, "rtt": ms|None, "sent", "received"}."""
+        dev = self.devices[name]
+        now = time.time()
+        was_ok = self._ping_ok(dev) if dev.ping else None
+        dev.ping = {**res, "ts": now}
+        if self.history is not None and hasattr(self.history, "add_ping"):
+            self.history.add_ping(name, res["loss"], res.get("rtt"), now)
+        t = self.cfg.ping
+        loss, rtt = res["loss"], res.get("rtt")
+        self._threshold(f"{name}|#loss", name, None, t.loss_warning_percent <= loss < 100,
+                        loss < t.loss_warning_percent, f"Packet loss to {name}: {loss:.0f}%")
+        self._threshold(f"{name}|#rtt", name, None, rtt is not None and rtt >= t.rtt_warning_ms,
+                        rtt is not None and rtt < t.rtt_warning_ms * 0.8,
+                        f"Slow ping to {name}: {rtt or 0:.0f} ms")
+        if loss >= 100 and was_ok:
+            # ping just stopped: check SNMP right away instead of waiting for the next poll
+            self.poll_request(name)
+        if dev.reachable is False and dev.error_kind in ("timeout", "snmp"):
+            # keep the reason of an open "unreachable" alarm in line with the newest ping
+            kind = "snmp" if loss < 100 else "timeout"
+            if kind != dev.error_kind:
+                dev.error_kind = kind
+                self._clear(f"{name}|*", "reason changed")
+                self._raise_unreachable(dev, dev.last_error)
+        self._publish({"type": "device", "data": self.device_dict(dev)})
 
     def apply_status(self, name: str, res: dict):
         """Result of the light check (snmp.poll_status): {"uptime", "status": {ifindex: (admin, oper)}}.
@@ -652,7 +697,7 @@ class Monitor:
 
     def device_status(self, dev: DeviceState) -> str:
         if dev.reachable is False:
-            return "down"
+            return "warning" if dev.error_kind == "snmp" else "down"     # snmp: alive, only SNMP is off
         if dev.reachable is None or self.is_stale(dev):
             return "unknown"            # never show an old reading as if it were current
         if any(a["device"] == dev.cfg.name for a in self.active.values()):
@@ -674,6 +719,7 @@ class Monitor:
             "pending": sum(1 for k in self._pending if k.startswith(dev.cfg.name + "|")),
             "last_error": dev.last_error,
             "error_kind": dev.error_kind,
+            "ping": dev.ping,
             "sysname": dev.sysname,
             "sysdescr": dev.sysdescr,
             "uptime": dev.uptime,
@@ -694,7 +740,8 @@ class Monitor:
             "panels": self.panels.to_list() if self.panels else [],
             "thresholds": vars(self.cfg.thresholds),
             "polling": {"interval": self.cfg.poll_interval, "status_interval": self.cfg.status_interval,
-                        "confirm_polls": self.cfg.confirm_polls},
+                        "confirm_polls": self.cfg.confirm_polls,
+                        "ping": self.cfg.ping.enabled and self.cfg.ping.interval_seconds},
             "demo": self.cfg.demo,
         }
 

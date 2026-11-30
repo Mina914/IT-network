@@ -63,11 +63,16 @@ class PollScheduler:
         if not hasattr(backend, "poll_status"):
             self.status_interval = 0
         self.confirm_delay = confirm_delay
+        self.pinger = None                  # set_pinger()
+        self.ping_interval = 60
         self.wake: dict[str, asyncio.Event] = {}
         self.wake_status: dict[str, asyncio.Event] = {}
         self.locks: dict[str, asyncio.Lock] = {}
         self.tasks: list[asyncio.Task] = []
         self._confirm_timers: dict[str, asyncio.TimerHandle] = {}
+
+    def set_pinger(self, pinger, interval: int):
+        self.pinger, self.ping_interval = pinger, interval
 
     def poll_now(self, name: str):
         if name in self.wake:
@@ -149,9 +154,28 @@ class PollScheduler:
             self.tasks.append(asyncio.create_task(self._loop(dev, offset)))
             if self.status_interval:
                 self.tasks.append(asyncio.create_task(self._status_loop(dev, offset)))
+            if self.pinger is not None:
+                self.tasks.append(asyncio.create_task(self._ping_loop(dev, offset)))
         self.tasks.append(asyncio.create_task(self._stale_watch()))
         self.monitor.poll_request = self.poll_now
         self.monitor.confirm_request = self.confirm_soon
+
+    async def _ping_loop(self, dev, offset: float):
+        from .ping import PingError
+        await asyncio.sleep(offset)
+        while True:
+            try:
+                res = await self.pinger.ping(dev)
+                self.monitor.apply_ping(dev.name, res)
+            except asyncio.CancelledError:
+                raise
+            except PingError as e:
+                log.warning("ping %s: %s", dev.name, e)
+                if not getattr(self.pinger, "available", True):
+                    return                      # no ping command on this server: stop trying
+            except Exception as e:
+                log.warning("ping %s failed: %s", dev.name, e)
+            await asyncio.sleep(self.ping_interval)
 
     async def _stale_watch(self):
         """Re-publish a switch the moment its data goes stale (or fresh again)."""
@@ -230,6 +254,16 @@ def create_app(cfg: Config) -> FastAPI:
                 d.resolved_ip = d.host
 
         scheduler = PollScheduler(monitor, backend, cfg.poll_interval, cfg.status_interval, cfg.confirm_delay)
+        if cfg.ping.enabled:
+            if sim is not None:
+                scheduler.set_pinger(sim, 15)
+            else:
+                from .ping import Pinger
+                pinger = Pinger(cfg.ping.count, cfg.ping.timeout_seconds)
+                if pinger.available:
+                    scheduler.set_pinger(pinger, cfg.ping.interval_seconds)
+                else:
+                    log.warning("ping.enabled but the 'ping' command is not installed: ICMP checks are off")
         scheduler.start(devices)
         app.state.scheduler = scheduler
         if cfg.inventory.enabled:
