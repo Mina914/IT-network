@@ -135,7 +135,10 @@ class Database:
         return {"id": cur.lastrowid, "ts": ts, "severity": severity,
                 "device": device, "port": port, "message": message}
 
-    def recent_events(self, limit=200, device=None):
+    def recent_events(self, limit=200, device=None, port=None):
+        if device and port:
+            return self._query("SELECT * FROM events WHERE device=? AND port=? ORDER BY id DESC LIMIT ?",
+                               (device, port, limit))
         if device:
             return self._query("SELECT * FROM events WHERE device=? ORDER BY id DESC LIMIT ?", (device, limit))
         return self._query("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,))

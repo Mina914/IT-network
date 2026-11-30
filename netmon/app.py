@@ -451,8 +451,8 @@ def create_app(cfg: Config) -> FastAPI:
         return {"ok": True}
 
     @app.get("/api/events")
-    async def events(limit: int = 200, device: str | None = None):
-        return db.recent_events(min(limit, 2000), device)
+    async def events(limit: int = 200, device: str | None = None, port: str | None = None):
+        return db.recent_events(min(limit, 2000), device, port)
 
     @app.get("/api/alarms")
     async def alarms(history: bool = False):

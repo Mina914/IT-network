@@ -465,11 +465,14 @@
     $("drawer").hidden = false;
     $("chartBox").hidden = true;
     renderDrawer(true);
-    if (port && !name.startsWith("panel:")) loadChart();
+    if (port && !name.startsWith("panel:")) { $("pvEvents").innerHTML = ""; loadChart(); loadPortEvents(); }
   }
   function closeDrawer() { S.openDev = null; $("drawer").hidden = true; }
   $("drawer").addEventListener("click", (e) => { if (e.target.closest("[data-close]")) closeDrawer(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (S.selPort && S.openDev && !S.openDev.startsWith("panel:")) backToPorts(); else closeDrawer();
+  });
   $("dPoll").onclick = async () => {
     if (!S.openDev || S.openDev.startsWith("panel:")) return;
     $("dPoll").textContent = "↻ Polling…";
@@ -494,7 +497,11 @@
     $("dName").textContent = d.name;
     $("dSub").textContent = [d.sysname, d.sysdescr].filter(Boolean).join(" · ") || "Waiting for first poll…";
     $("dPoll").hidden = !isAdmin();
-    $("pTools").hidden = false;
+    const focus = S.selPort ? d.ports.find((p) => p.name === S.selPort) : null;
+    // a selected port gets its own view: only that port, no table of every port
+    $("pTools").hidden = !!focus; $("pTable").hidden = !!focus;
+    $("portView").hidden = !focus; $("pvEvents").hidden = !focus;
+    if (focus) renderPortView(d, focus, alarmKeys());
     const h = healthSummary(d);
     const chip = (k, v, cls = "") => `<span class="chip ${cls}"><b>${k}</b>${esc(v)}</span>`;
     const stTxt = { ok: "OK", warn: "WARNING", bad: "FAILED", na: "—" };
@@ -571,6 +578,51 @@
     }
   }
 
+  function renderPortView(d, p, akeys) {
+    const c = portClass(d, p, akeys);
+    const pill = { up: "Up", down: "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
+    $("pvTitle").textContent = `${d.name} ${p.name}`;
+    $("pvPill").innerHTML = `<span class="pill ${c}">${pill}</span>`;
+    $("pvDesc").textContent = p.alias || "no description";
+    const mine = [...S.alarms.values()].filter((a) => a.device === d.name && (a.port === p.name || (a.also || []).includes(`${d.name}|${p.name}`)));
+    $("pvAlarm").hidden = !mine.length;
+    $("pvAlarm").innerHTML = mine.map((a) => `<div class="${a.severity}"><b>${esc(a.message)}</b>
+      <span class="muted"> · since ${fmtTime(a.raised_ts)} (<span class="dur" data-since="${a.raised_ts}">${fmtDur(Date.now() / 1000 - a.raised_ts)}</span>)${a.acked_by ? ` · acknowledged by ${esc(a.acked_by)}` : ""}</span></div>`).join("");
+    const up = p.oper === "up";
+    const f = (k, v, cls = "") => `<div class="pv-f ${cls}"><span>${k}</span><b>${v}</b></div>`;
+    const errs = p.in_errors + p.out_errors;
+    $("pvGrid").innerHTML = [
+      f("Admin / Oper", `${esc(p.admin)} / ${esc(p.oper)}`),
+      f("Last change", p.last_change ? `${fmtTime(p.last_change)} (${ago(p.last_change)})` : "—"),
+      f("Interface", esc(p.descr || p.name)),
+      f("VLAN", p.trunk ? "trunk" : p.vlan ?? "—"),
+      f("Speed", up ? fmtSpeed(p.speed) : "—"),
+      f("In / Out", up ? `${fmtBps(p.in_bps)} / ${fmtBps(p.out_bps)}` : "—"),
+      f("Utilisation", p.util != null ? `${p.util.toFixed(p.util < 10 ? 1 : 0)}%` : "—", p.util != null && p.util >= (S.thresholds.utilization_percent || 80) ? "err" : ""),
+      f("PoE", p.poe_w ? `${p.poe_w.toFixed(1)} W` : "—"),
+      f("CRC (since boot)", (p.crc || 0).toLocaleString(), p.crc ? "warnf" : ""),
+      f("Errors in / out (since boot)", `${p.in_errors.toLocaleString()} / ${p.out_errors.toLocaleString()}`, errs ? "warnf" : ""),
+      f("Neighbour (CDP)", p.neighbor ? `${esc(p.neighbor.device)} <span class="mono">${esc(p.neighbor.port)}</span>${p.neighbor.platform ? ` <span class="muted">${esc(p.neighbor.platform)}</span>` : ""}` : "—"),
+      f("Patch / location", p.patch ? `${esc(p.patch.panel)}/${p.patch.panel_port} ${esc(p.patch.location || "")}` : "—"),
+      f("Alarms when down", p.watch ? `Yes: ${esc(p.watch)}` : "No, only logged as an event"),
+    ].join("");
+  }
+  async function loadPortEvents() {
+    const d = S.devices.get(S.openDev);
+    if (!d || !S.selPort) return;
+    const port = S.selPort;
+    const ev = await api(`/api/events?device=${encodeURIComponent(d.name)}&port=${encodeURIComponent(port)}&limit=50`).catch(() => []);
+    if (S.selPort !== port) return;
+    $("pvEvents").innerHTML = `<h3>History of ${esc(port)}</h3>` + (ev.length
+      ? `<table class="grid"><tbody>${ev.map((e) => `<tr><td class="muted nowrap">${fmtTime(e.ts)}</td><td><span class="pill ${e.severity === "critical" ? "alarm" : e.severity === "warning" ? "warnp" : "up"}">${esc(e.severity)}</span></td><td>${esc(e.message)}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="empty">No events for this port yet.</div>`);
+  }
+  const backToPorts = () => {
+    S.selPort = null; $("chartBox").hidden = true; tip.hidden = true;
+    renderDrawer(false);
+  };
+  $("pvBack").onclick = backToPorts;
+
   function renderPanelDrawer() {
     const name = S.openDev.slice(6);
     const pnl = S.panels.find((p) => p.name === name);
@@ -578,6 +630,7 @@
     const akeys = alarmKeys();
     const swPort = (e) => { const d = S.devices.get(e.switch); return d ? [d, d.ports.find((p) => p.name === e.switch_port)] : [null, null]; };
     $("dStatus").className = "sdot up";
+    $("portView").hidden = true; $("pvEvents").hidden = true; $("pTable").hidden = false;
     $("dName").textContent = pnl.name;
     $("dSub").textContent = `Patch panel · serves ${pnl.switches.join(", ")}`;
     $("dPoll").hidden = true;
@@ -638,15 +691,11 @@
   });
   $("dFace").addEventListener("mouseleave", () => { tip.hidden = true; });
   const selectPort = (name) => {
-    // keep the user's filter; only scroll when the port row is not already on screen
+    // clicking the selected port again goes back to the list of all ports
+    if (S.selPort === name) return backToPorts();
     S.selPort = name;
-    renderDrawer(false); loadChart();
-    const tr = $("pBody").querySelector(`tr[data-port="${CSS.escape(name)}"]`);
-    if (tr) {
-      const r = tr.getBoundingClientRect(), box = tr.closest(".table-wrap, .drawer-body, aside") || document.documentElement;
-      const b = box.getBoundingClientRect();
-      if (r.top < b.top || r.bottom > b.bottom) tr.scrollIntoView({ block: "nearest" });
-    }
+    $("pvEvents").innerHTML = "";
+    renderDrawer(false); loadChart(); loadPortEvents();
   };
   $("dFace").addEventListener("click", (e) => {
     const el = e.target.closest(".fp"); if (!el) return;

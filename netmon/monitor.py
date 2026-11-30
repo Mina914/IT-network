@@ -236,6 +236,19 @@ class Monitor:
             return True
         return False
 
+    def watch_reason(self, dev: DeviceState, p: Port, link_ports=None) -> str | None:
+        """Why NetMon alarms when this port goes down (None: it only logs an event)."""
+        link_ports = link_ports if link_ports is not None else self._link_ports()
+        if (dev.cfg.name, p.name) in link_ports:
+            return "learned uplink between two monitored switches"
+        if p.neighbor and self._known_device_for(p.neighbor.get("device", "")):
+            return f"CDP neighbour {p.neighbor.get('device', '')} is a monitored switch"
+        if self._critical_re and p.alias and self._critical_re.search(p.alias):
+            return f"description \"{p.alias}\" matches the important-port pattern"
+        if self.cfg.alerts.alert_on == "all":
+            return "alerts are on for all ports"
+        return None
+
     def _port_label(self, p: Port) -> str:
         label = f"{p.name} ({p.alias})" if p.alias else p.name
         if p.patch:
@@ -905,6 +918,7 @@ class Monitor:
 
     def device_dict(self, dev: DeviceState) -> dict:
         ports = sorted(dev.ports.values(), key=lambda p: p.ifindex)
+        link_ports = self._link_ports()
         return {
             "name": dev.cfg.name,
             "host": dev.cfg.host,
@@ -929,7 +943,7 @@ class Monitor:
             "health": dev.health,
             "poe": dev.poe,
             "info": dev.info,
-            "ports": [asdict(p) for p in ports],
+            "ports": [{**asdict(p), "watch": self.watch_reason(dev, p, link_ports)} for p in ports],
         }
 
     def state(self) -> dict:

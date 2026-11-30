@@ -149,6 +149,16 @@
     </div>
     <div class="dinfo" id="dInfo"></div>
     <div class="faceplate-wrap"><div id="dFace" class="faceplate"></div></div>
+    <div id="portView" class="port-view" hidden>
+      <div class="pv-head">
+        <button class="btn small ghost" id="pvBack">← All ports</button>
+        <span class="pv-title mono" id="pvTitle"></span>
+        <span id="pvPill"></span>
+        <span class="muted small" id="pvDesc"></span>
+      </div>
+      <div class="pv-alarm" id="pvAlarm" hidden></div>
+      <div class="pv-grid" id="pvGrid"></div>
+    </div>
     <div id="chartBox" class="chart-box" hidden>
       <div class="chart-head">
         <div><b id="chartTitle"></b> <span class="muted small" id="chartSub"></span></div>
@@ -167,9 +177,10 @@
         <button data-f="admin">Shutdown</button>
         <button data-f="uplink">Uplinks</button>
       </div>
-      <span class="muted small">Click a port for its traffic graph</span>
+      <span class="muted small">Click a port to see only that port</span>
     </div>
-    <div class="table-wrap">
+    <div class="pv-events" id="pvEvents" hidden></div>
+    <div class="table-wrap" id="pTable">
       <table class="ports">
         <thead id="pHead"></thead>
         <tbody id="pBody"></tbody>

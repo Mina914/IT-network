@@ -464,3 +464,21 @@ def test_new_devices_learning_period(tmp_path):
     m.db.execute("UPDATE meta SET value=? WHERE key='monitoring_since'", (str(time.time() - 25 * 3600),))
     inv.apply("F1-SW1", [("00:1b:00:00:02:01", 10, 5)], [])       # after the learning day: real "new"
     assert [r["mac"] for r in inv.recent_new()] == ["00:1b:00:00:02:01"]
+
+
+def test_port_watch_reason_and_port_events(tmp_path):
+    from netmon.config import AlertsCfg, Config, Device
+    from netmon.db import Database
+    from netmon.monitor import Monitor, Port
+    cfg = Config(db_path=str(tmp_path / "w.db"), alerts=AlertsCfg(critical_description_regex="(?i)trunk|uplink"))
+    m = Monitor(cfg, Database(cfg.db_path), None)
+    m.add_device(Device("SW", "10.0.0.9", "access", 1))
+    m.apply_snapshot("SW", {"sysname": "SW", "sysdescr": "Cisco", "uptime": 10, "ports": [
+        Port(ifindex=10, name="Gi1/0/10", alias="trunk-floor2", oper="up"),
+        Port(ifindex=11, name="Gi1/0/11", oper="up")]})
+    ports = {p["name"]: p for p in m.device_dict(m.devices["SW"])["ports"]}
+    assert "trunk-floor2" in ports["Gi1/0/10"]["watch"]
+    assert ports["Gi1/0/11"]["watch"] is None
+    m.db.add_event("warning", "SW", "Gi1/0/10", "a")
+    m.db.add_event("warning", "SW", "Gi1/0/11", "b")
+    assert [e["message"] for e in m.db.recent_events(10, "SW", "Gi1/0/10")] == ["a"]
