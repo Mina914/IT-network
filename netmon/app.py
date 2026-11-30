@@ -267,6 +267,23 @@ def create_app(cfg: Config) -> FastAPI:
                     log.warning("ping.enabled but the 'ping' command is not installed: ICMP checks are off")
         scheduler.start(devices)
         app.state.scheduler = scheduler
+
+        if cfg.verify.enabled:
+            from .verify import Verifier
+            if sim is not None:
+                vbackend, vpinger = sim, sim
+            else:
+                from .ping import Pinger
+                from .snmp import SnmpBackend
+                vbackend = SnmpBackend()            # own SNMP engines: nothing shared with the poller
+                vpinger = Pinger(cfg.ping.count, cfg.ping.timeout_seconds) if cfg.ping.enabled else None
+                if vpinger is not None and not vpinger.available:
+                    vpinger = None
+            verifier = Verifier(monitor, vbackend, vpinger, cfg.confirm_delay, cfg.verify.concurrency)
+            app.state.verifier = verifier
+            if cfg.verify.interval_seconds:
+                background.append(asyncio.create_task(
+                    verifier.loop(cfg.verify.interval_seconds, 30 if cfg.demo else 120)))
         if cfg.inventory.enabled:
             interval = 60 if cfg.demo else cfg.inventory.interval_seconds
             background.append(asyncio.create_task(
@@ -303,6 +320,7 @@ def create_app(cfg: Config) -> FastAPI:
 
     app = FastAPI(title="NetMon", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.monitor = monitor
+    app.state.verifier = None
     app.state.auth = auth
     app.state.sim = sim
 
@@ -351,6 +369,10 @@ def create_app(cfg: Config) -> FastAPI:
     @app.get("/problems")
     async def problems_page():
         return FileResponse(STATIC / "problems.html")
+
+    @app.get("/verify")
+    async def verify_page():
+        return FileResponse(STATIC / "verify.html")
 
     @app.get("/latest")
     async def latest_page():
@@ -458,6 +480,25 @@ def create_app(cfg: Config) -> FastAPI:
     async def latest_api(device: str | None = None):
         return {"polling": {"interval": cfg.poll_interval, "status_interval": cfg.status_interval,
                             "confirm_polls": cfg.confirm_polls}, "now": time.time(), "items": ops.latest(monitor, device)}
+
+    @app.get("/api/verify")
+    async def verify_get():
+        v = app.state.verifier
+        if v is None:
+            return {"enabled": False}
+        return {"enabled": True, "interval": cfg.verify.interval_seconds, **v.summary()}
+
+    @app.post("/api/verify")
+    async def verify_run(request: Request, device: str | None = None):
+        require_admin(request)
+        v = app.state.verifier
+        if v is None:
+            raise HTTPException(409, "verification is off (verify.enabled: false)")
+        if device and device not in monitor.devices:
+            raise HTTPException(404, "unknown switch")
+        if not v.running:
+            monitor._spawn(v.run([device] if device else None))
+        return {"started": True}
 
     @app.get("/api/links")
     async def links():

@@ -61,3 +61,8 @@ tr.resolved td { opacity: .75; }
   .ops-updated { margin-left: 0; }
 }
 body[data-page="problems"] .ops-table td:nth-child(6) { min-width: 280px; }
+.ops-h2 { font-size: 14px; font-weight: 600; margin: 18px 0 8px; color: var(--muted); }
+.vbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ok-ink { color: var(--good-ink); font-weight: 600; }
+.ops-filters .btn.primary { padding: 6px 14px; }
+.ops-table th.r { text-align: right; }

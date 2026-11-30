@@ -64,6 +64,13 @@ secrets:
   # allowed_hosts: [secrets-db.corp.local]
   # snmp_query / secrets_query: override the default SELECTs (see docs/secrets.md)
 
+# Verify page (/verify): re-reads every switch on its own (separate SNMP session + ping) and
+# compares with what NetMon shows, to catch false alarms and missed problems.
+verify:
+  enabled: true
+  interval_seconds: 900        # automatic run every 15 min (0 = only when you press "Verify now")
+  concurrency: 4               # switches checked at the same time
+
 # Dashboard login (required in production). Create users on the server with:
 #   python -m netmon -c config.yaml user add <name> --role admin|viewer
 auth:

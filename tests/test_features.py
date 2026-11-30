@@ -423,3 +423,12 @@ def test_problem_levels_and_latest_items(tmp_path):
         assert by["Gi1/0/5 (Room 105 PC): bits received"]["graph"] == "Gi1/0/5"
         assert {i["device"] for i in items} == {"F1-SW1"}
     run(go())
+
+
+def test_verify_api(client):
+    assert client.get("/api/verify").status_code == 401
+    login(client, "viewer1")
+    assert client.get("/verify").status_code == 200
+    assert client.get("/api/verify").json() == {"enabled": False}     # no lifespan in this test
+    r = client.post("/api/verify", headers={"X-Requested-With": "netmon"})
+    assert r.status_code == 403                                       # admins only

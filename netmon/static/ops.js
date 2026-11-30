@@ -159,7 +159,68 @@
     setInterval(() => load().catch(() => {}), REFRESH);
   }
 
-  (page === "problems" ? problemsPage : latestPage)().catch((e) => {
+  // ================================================================ Verify
+  const KIND = { false_alarm: "False alarm", missed_problem: "Missed problem", state_differs: "State differs",
+    missed_restart: "Missed restart", expected: "Being confirmed" };
+  const KIND_LEVEL = { false_alarm: "high", missed_problem: "disaster", state_differs: "average",
+    missed_restart: "warning", expected: "information" };
+
+  async function verifyPage() {
+    let role = "viewer", wasRunning = false, timer = null;
+    try { role = (await api("/api/me")).role; } catch { /* viewer */ }
+    if (role !== "admin") $("runBtn").hidden = true;
+    const load = async () => {
+      const v = await api("/api/verify");
+      if (!v.enabled) {
+        $("tiles").innerHTML = ""; $("runBtn").hidden = true;
+        $("diffs").innerHTML = `<tr><td colspan="5" class="muted">Verification is off (verify.enabled: false in config.yaml).</td></tr>`;
+        $("rows").innerHTML = ""; return;
+      }
+      const tile = (n, k, lvl, extra = "") => `<div class="sev-tile ${n ? "" : "zero"}" style="--c: var(--sev-${lvl})"><div class="n">${n}${extra}</div><div class="k">${k}</div></div>`;
+      const acc = v.accuracy == null ? "—" : v.accuracy;
+      $("tiles").innerHTML = `<div class="sev-tile" style="--c: var(${v.differences ? "--warn" : "--up"})"><div class="n">${acc}${v.accuracy == null ? "" : "%"}</div><div class="k">Accuracy (${v.checked} items, ${v.switches} switches)</div></div>`
+        + tile(v.counts.false_alarm, "False alarms", "high") + tile(v.counts.missed_problem, "Missed problems", "disaster")
+        + tile(v.counts.state_differs, "Other differences", "average") + tile(v.counts.missed_restart, "Missed restarts", "warning");
+      $("runBtn").disabled = v.running;
+      $("runBtn").textContent = v.running ? "Verifying…" : "Verify now";
+      $("runNote").textContent = (v.last_run ? `Last full run ${ago(v.last_run)}` : "Not run yet")
+        + (v.interval ? ` · runs by itself every ${fmtDur(v.interval)}` : "");
+      const res = v.results.filter((r) => !$("onlyBad").checked || !r.ok);
+      const diffs = v.results.flatMap((r) => [...r.differences.map((d) => ({ ...d, device: r.device })),
+        ...r.changing.map((d) => ({ ...d, device: r.device, kind: "changing" }))]);
+      $("diffs").innerHTML = diffs.length ? diffs.map((d) => `<tr>
+          <td class="nowrap">${esc(d.device)}</td>
+          <td>${d.kind === "changing" ? `<span class="muted">Changed while checking</span>` : `<span class="sev" style="--c: var(--sev-${KIND_LEVEL[d.kind]})">${KIND[d.kind]}</span>`}</td>
+          <td>${esc(d.item)}</td><td>${esc(d.shown)}</td><td class="${d.kind === "expected" || d.kind === "changing" ? "" : "bad"}">${esc(d.actual)}</td></tr>`).join("")
+        : `<tr><td colspan="5" class="ok-ink">✅ ${v.switches ? "NetMon matches every switch." : "No run yet."}</td></tr>`;
+      $("rows").innerHTML = res.length ? res.map((r) => {
+        const n = r.differences.filter((d) => d.kind !== "expected").length;
+        return `<tr>
+          <td class="nowrap"><a href="/latest?device=${encodeURIComponent(r.device)}">${esc(r.device)}</a> <span class="muted">${esc(r.host)}</span></td>
+          <td class="${r.ok ? "ok-ink" : "bad"}">${r.ok ? "✔ matches" : "✖ differs"}</td>
+          <td class="nowrap muted" title="${esc(fmtTime(r.ts))}">${ago(r.ts)}</td>
+          <td>${r.snmp_ok ? "answers" : `<span class="bad">no answer</span>${r.error ? ` <span class="muted">${esc(r.error)}</span>` : ""}`}</td>
+          <td>${r.ping ? (r.ping.loss >= 100 ? `<span class="bad">no reply</span>` : `${r.ping.rtt != null ? r.ping.rtt + " ms" : "OK"}${r.ping.loss ? ` · ${r.ping.loss}% loss` : ""}`) : "—"}</td>
+          <td class="num">${r.checked}</td><td class="num ${n ? "bad" : ""}">${n}</td>
+          <td>${role === "admin" ? `<button data-dev="${esc(r.device)}">Verify</button>` : ""}</td></tr>`;
+      }).join("") : `<tr><td colspan="8" class="muted">${v.switches ? "No switch with differences." : "Press Verify now, or wait for the automatic run."}</td></tr>`;
+      stamp();
+      if (v.running && !timer) timer = setInterval(() => load().catch(() => {}), 2000);
+      if (!v.running && timer) { clearInterval(timer); timer = null; }
+      wasRunning = v.running;
+    };
+    const run = async (device) => {
+      await api(`/api/verify${device ? `?device=${encodeURIComponent(device)}` : ""}`, { method: "POST", headers: { "X-Requested-With": "netmon" } });
+      setTimeout(() => load().catch(() => {}), 300);
+    };
+    $("runBtn").addEventListener("click", () => run());
+    $("rows").addEventListener("click", (e) => { const b = e.target.closest("[data-dev]"); if (b) { b.disabled = true; run(b.dataset.dev); } });
+    $("onlyBad").addEventListener("change", () => load());
+    await load();
+    setInterval(() => { if (!wasRunning) load().catch(() => {}); }, 30000);
+  }
+
+  ({ problems: problemsPage, latest: latestPage, verify: verifyPage }[page])().catch((e) => {
     $("rows").innerHTML = `<tr><td colspan="8" class="bad">${esc(e.message)}</td></tr>`;
   });
 })();
