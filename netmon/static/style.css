@@ -442,3 +442,24 @@ table.grid th.num { text-align: right; }
 .comp-legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 0 16px 4px; }
 td.cicons { white-space: nowrap; }
 .cico { display: inline-block; width: 22px; text-align: center; cursor: help; }
+
+/* port detail view (one port only) */
+.port-view { margin: 0 20px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); padding: 12px 14px; }
+.pv-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pv-title { font-size: 16px; font-weight: 700; }
+.pv-alarm { margin-top: 10px; display: grid; gap: 6px; }
+.pv-alarm > div { padding: 8px 10px; border-radius: 8px; border-left: 4px solid var(--down); background: color-mix(in srgb, var(--down) 12%, transparent); }
+.pv-alarm > div.warning { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.pv-grid { margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; }
+.pv-f { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pv-f > span { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; }
+.pv-f > b { font-weight: 600; overflow-wrap: anywhere; }
+.pv-f.err > b { color: var(--bad-ink); }
+.pv-f.warnf > b { color: var(--warn-ink); }
+.pv-events { padding: 0 20px 20px; }
+.pv-events h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 6px 0 8px; }
+.nowrap { white-space: nowrap; }
+.drawer-panel { overflow-y: auto; }
+.drawer-panel > :not(.table-wrap) { flex-shrink: 0; }
+.drawer-panel > .table-wrap { min-height: 260px; }
+@media (max-width: 700px) { .port-view { margin: 0 16px 12px; } .pv-events { padding: 0 16px 16px; } }
