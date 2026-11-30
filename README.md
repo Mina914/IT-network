@@ -129,6 +129,15 @@ Test with `curl -X POST http://localhost:8080/api/test-notify`.
 
 To get the same results as before (every change at once), set `polling.confirm_polls: 1`.
 
+- **Unused ports never alarm.** A port that NetMon has never seen up (e.g. `notconnect`, nothing
+  plugged in), or whose state could not be read, is shown as plain **Down** with no alarm.
+  Alarms are for uplinks and ports with an important description, or (with `alert_on: all`)
+  for ports that were really up and then went down.
+- **Graphs only show real traffic.** No rate is computed when a counter was missing from a
+  reading (it is kept, not treated as 0), after a switch restart, when a counter goes
+  backwards, when the port was down in both readings, or when the rate would be faster than
+  the port. The same rules apply to error and CRC alarms.
+
 ### Dependencies: one root cause, one alarm
 
 Like Zabbix trigger dependencies, but learned from CDP instead of configured by hand. NetMon

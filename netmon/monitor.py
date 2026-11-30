@@ -67,6 +67,9 @@ class Port:
     util: float | None = None        # % of link speed (max of in/out)
     poe_w: float | None = None       # PoE watts delivered on this port
     patch: dict | None = None        # {"panel", "panel_port", "location"} from the patch panel CSV
+    missing: tuple = ()              # counters the switch did not return in this reading
+    counters_ok: bool = True         # False: no trustworthy rate can be computed from this reading
+    seen_up: bool = False            # NetMon has seen this port up (it is a port people really use)
 
 
 @dataclass
@@ -248,7 +251,13 @@ class Monitor:
         if p.admin != "up":
             return
         if _is_down(p.oper) and not _is_down(old_oper):
-            if self._is_critical(dev, p):
+            # Alarm only for a port that matters: an uplink / important description, or (with
+            # alert_on: all) a port that was really UP and went down. A never-connected port
+            # ("notconnect") or one whose state was just unreadable is plain Down, no alarm.
+            important = self._is_critical(dev, p, use_all=False)
+            if not _is_up(old_oper) and not important:
+                return
+            if important or (self.cfg.alerts.alert_on == "all" and p.seen_up):
                 self._event("critical", name, p.name, f"LINK DOWN {self._port_label(p)} [{source}]")
                 self._raise(key, name, p.name, "critical", f"Link down: {name} {self._port_label(p)}")
                 self._recheck_dependents()
@@ -376,14 +385,41 @@ class Monitor:
             self._clear(f"{dev.cfg.name}|*", f"{dev.cfg.name} is reachable again")
             self._recheck_dependents()
 
-    def _check_reboot(self, dev: DeviceState, uptime: int | None):
+    def _check_reboot(self, dev: DeviceState, uptime: int | None) -> bool:
         """sysUpTime going backwards means the switch restarted (unless the counter wrapped)."""
         if uptime is None or not dev.uptime:
-            return
+            return False
         if uptime + 60 < dev.uptime and dev.uptime < SYSUPTIME_WRAP - 3600:
             self._event("warning", dev.cfg.name, None,
                         f"Switch restarted: {dev.cfg.name} uptime went from {_fmt_duration(dev.uptime)} "
                         f"to {_fmt_duration(uptime)}")
+            return True
+        return False
+
+    def _rates(self, dev: DeviceState, p: Port, old: Port, dt: float, rebooted: bool):
+        """Traffic rate from two counter readings, only when it can be trusted.
+
+        No rate (0) when: a counter was missing in either reading, the switch restarted,
+        a counter went backwards (reset / wrap), the port was down in both readings (a down
+        port carries no traffic, so a counter jump there is a discontinuity, not traffic),
+        or the rate is above the port's speed (impossible)."""
+        for f in p.missing:                     # keep the last known total, but no rate from it
+            setattr(p, f, getattr(old, f))
+        p.counters_ok = not (set(p.missing) - {"crc"})
+        if dt <= 0 or rebooted or not p.counters_ok or not old.counters_ok:
+            return
+        if not _is_up(p.oper) and not _is_up(old.oper):
+            return
+        din, dout = p.in_octets - old.in_octets, p.out_octets - old.out_octets
+        if din < 0 or dout < 0:
+            return
+        in_bps, out_bps = din * 8 / dt, dout * 8 / dt
+        limit = p.speed * 1e6 * 1.05 if p.speed else None
+        if limit and max(in_bps, out_bps) > limit:
+            log.info("%s %s: ignored impossible rate %.0f bps on a %s Mbps port (counter discontinuity)",
+                     dev.cfg.name, p.name, max(in_bps, out_bps), p.speed)
+            return
+        p.in_bps, p.out_bps = in_bps, out_bps
 
     # ------------------------------------------------------------------ inputs
     def apply_snapshot(self, name: str, snap: dict):
@@ -392,7 +428,7 @@ class Monitor:
         first = dev.last_poll is None
         dt = (now - dev.last_poll) if dev.last_poll else 0
 
-        self._check_reboot(dev, snap.get("uptime"))
+        rebooted = self._check_reboot(dev, snap.get("uptime"))
         dev.sysname = snap.get("sysname", dev.sysname)
         dev.sysdescr = snap.get("sysdescr", dev.sysdescr)
         dev.uptime = snap.get("uptime", dev.uptime)
@@ -409,12 +445,13 @@ class Monitor:
         changes = []
         for p in snap["ports"]:
             old = old_ports.get(p.ifindex)
+            if old is None:
+                p.counters_ok = not (set(p.missing) - {"crc"})
+                for f in p.missing:
+                    setattr(p, f, 0)
             if old is not None:
-                if dt > 0:
-                    if p.in_octets >= old.in_octets:
-                        p.in_bps = (p.in_octets - old.in_octets) * 8 / dt
-                    if p.out_octets >= old.out_octets:
-                        p.out_bps = (p.out_octets - old.out_octets) * 8 / dt
+                self._rates(dev, p, old, dt, rebooted)
+                p.seen_up = old.seen_up
                 p.last_change = old.last_change
                 # a link that just went down has no CDP neighbour any more; keep the old one
                 if p.neighbor is None and old.neighbor and not _is_up(p.oper):
@@ -428,12 +465,14 @@ class Monitor:
                         p.oper, p.admin = old.oper, old.admin      # keep the confirmed state
                 if old.vlan is not None and p.vlan is not None and old.vlan != p.vlan and not p.trunk:
                     self._event("warning", name, p.name, f"VLAN changed {old.vlan} → {p.vlan} on {self._port_label(p)}")
-            if p.speed and _is_up(p.oper):
+            if _is_up(p.oper):
+                p.seen_up = True
+            if p.speed and _is_up(p.oper) and p.counters_ok:
                 p.util = round(100 * max(p.in_bps, p.out_bps) / (p.speed * 1e6), 1)
             p.poe_w = poe_ports.get(p.name)
             if self.panels:
                 p.patch = self.panels.lookup(name, p.name)
-            if self.history is not None and old is not None and dt > 0:
+            if self.history is not None and old is not None and dt > 0 and p.counters_ok and old.counters_ok:
                 self.history.add(name, p.name, p.in_bps, p.out_bps, now)
             new_ports[p.ifindex] = p
         dev.ports = new_ports
@@ -534,10 +573,10 @@ class Monitor:
             elif f"{name}|{p.name}|util" in self.active and not _is_up(p.oper):
                 self._clear(f"{name}|{p.name}|util", "link down")
             old = old_ports.get(p.ifindex)
-            if old is None:
+            if old is None or not p.counters_ok or not old.counters_ok:
                 continue
             delta = (p.in_errors - old.in_errors) + (p.out_errors - old.out_errors)
-            crc_delta = max(0, p.crc - old.crc)
+            crc_delta = 0 if "crc" in p.missing or "crc" in old.missing else max(0, p.crc - old.crc)
             key = f"{name}|{p.name}|err"
             if delta >= t.errors_per_poll or crc_delta >= t.errors_per_poll:
                 self._clean.pop(key, None)

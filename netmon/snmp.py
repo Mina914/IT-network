@@ -265,6 +265,10 @@ class SnmpBackend:
                 crc=g("crc", 0),
                 in_octets=g("in_octets", 0),
                 out_octets=g("out_octets", 0),
+                # a counter the switch did not return is NOT zero: the monitor keeps the last
+                # value and computes no rate/errors from it (no phantom traffic spikes)
+                missing=tuple(c for c in ("in_octets", "out_octets", "in_errors", "out_errors")
+                              if idx not in cols[c]) + (("crc",) if cols["crc"] and idx not in cols["crc"] else ()),
                 neighbor=neighbors.get(i),
             ))
         contact, location, ntp = await self._get_optional(dev, target, SYS_CONTACT, SYS_LOCATION, NTP_STATUS)
