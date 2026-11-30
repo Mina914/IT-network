@@ -232,3 +232,64 @@ def test_port_up_by_light_check_asks_for_full_reading(tmp_path):
         assert m.devices["F1-SW1"].ports[61].oper == "up"
         assert "F1-SW1" in asked
     asyncio.run(run())
+
+
+def _trunk_desc_port(oper="down", octets=0, ifindex=48, name="Fa0/48"):
+    return Port(ifindex=ifindex, name=name, descr="FastEthernet0/48", alias="TRUNK-PORT",
+                oper=oper, speed=100, in_octets=octets, out_octets=octets)
+
+
+def make_desc(tmp_path):
+    cfg = Config(db_path=str(tmp_path / "d.db"), confirm_polls=1,
+                 alerts=AlertsCfg(notify_delay_seconds=0, critical_description_regex="(?i)trunk|uplink"))
+    m = Monitor(cfg, Database(cfg.db_path), FakeNotifier())
+    m.add_device(Device("SW", "10.0.0.9", "access", 1))
+    return m
+
+
+def test_never_used_described_port_does_not_alarm(tmp_path):
+    """Fa0/48 'TRUNK-PORT': notconnect, 0 packets since boot -> Down (never used), no alarm."""
+    async def run():
+        m = make_desc(tmp_path)
+        m.apply_snapshot("SW", snap(_trunk_desc_port()))
+        assert not m.active
+        p = {x["name"]: x for x in m.device_dict(m.devices["SW"])["ports"]}["Fa0/48"]
+        assert p["never_used"] is True and p["watch"] is None
+    asyncio.run(run())
+
+
+def test_described_port_with_traffic_still_alarms(tmp_path):
+    async def run():
+        m = make_desc(tmp_path)
+        m.apply_snapshot("SW", snap(_trunk_desc_port(octets=12345)))
+        assert list(m.active) == ["SW|Fa0/48"]
+    asyncio.run(run())
+
+
+def test_described_port_that_was_up_alarms_when_it_goes_down(tmp_path):
+    async def run():
+        m = make_desc(tmp_path)
+        m.apply_snapshot("SW", snap(_trunk_desc_port(oper="up")))
+        # counters stay 0 (e.g. nothing sent yet) but NetMon saw it up: a real failure
+        m.apply_snapshot("SW", snap(_trunk_desc_port(oper="down")))
+        assert list(m.active) == ["SW|Fa0/48"]
+    asyncio.run(run())
+
+
+def test_unreadable_counters_are_not_never_used(tmp_path):
+    async def run():
+        m = make_desc(tmp_path)
+        p = _trunk_desc_port()
+        p.missing = ("in_octets", "out_octets")
+        m.apply_snapshot("SW", snap(p))
+        assert list(m.active) == ["SW|Fa0/48"]       # don't guess: keep alarming
+    asyncio.run(run())
+
+
+def test_old_alarm_on_never_used_port_is_cleared(tmp_path):
+    async def run():
+        m = make_desc(tmp_path)
+        m._raise("SW|Fa0/48", "SW", "Fa0/48", "critical", "Link down: SW Fa0/48 (TRUNK-PORT)")
+        m.apply_snapshot("SW", snap(_trunk_desc_port()))
+        assert not m.active
+    asyncio.run(run())

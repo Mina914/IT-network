@@ -151,6 +151,12 @@ once. A switch behind it keeps its Information problem until fresh readings *aft
 came back also fail (the normal failure threshold), so a switch that simply needed a few
 seconds never shows a 0-second Disaster.
 
+**Never-used ports.** A port that is important only because of its description (e.g.
+`TRUNK-PORT`) does not alarm while it is down and has carried no traffic at all since the switch
+started (0 octets in and out, like `notconnect` / "Last input never" on the CLI). It shows as
+"Down (never used)". Learned uplinks, ports with a CDP neighbour, and ports NetMon has seen up
+still alarm; if the counters cannot be read, NetMon keeps alarming rather than guess.
+
 **One cable, one alarm.** When both ends of a learned link report down (e.g. `F1-SW1 Te1/1/1`
 and `CORE Te1/0/1`), NetMon opens a single problem "Link down: F1-SW1 Te1/1/1 ⇄ CORE Te1/0/1"
 and attaches the other end to it. The problem closes only when no end of the link is down.

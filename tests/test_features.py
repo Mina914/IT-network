@@ -310,11 +310,11 @@ def test_report_merges_both_ends_of_a_link(tmp_path):
 def test_alert_on_all_does_not_alarm_ports_already_down_at_startup(tmp_path):
     async def go():
         m = make_monitor(tmp_path, alerts=AlertsCfg(alert_on="all", notify_delay_seconds=0))
-        m.apply_snapshot("F1-SW1", snap(pc(5, oper="down"), up(oper="down", neighbor=None, alias="UPLINK to CORE")))
+        m.apply_snapshot("F1-SW1", snap(pc(5, oper="down"), up(oper="down", neighbor=None, alias="UPLINK to CORE", in_octets=10**9)))
         assert "F1-SW1|Gi1/0/5" not in m.active          # a PC that is off is not a failure
-        assert "F1-SW1|Te1/1/1" in m.active              # an uplink that is down is
-        m.apply_snapshot("F1-SW1", snap(pc(5, oper="up"), up(oper="down", neighbor=None, alias="UPLINK to CORE")))
-        m.apply_snapshot("F1-SW1", snap(pc(5, oper="down"), up(oper="down", neighbor=None, alias="UPLINK to CORE")))
+        assert "F1-SW1|Te1/1/1" in m.active              # an uplink that carried traffic and is down is
+        m.apply_snapshot("F1-SW1", snap(pc(5, oper="up"), up(oper="down", neighbor=None, alias="UPLINK to CORE", in_octets=10**9)))
+        m.apply_snapshot("F1-SW1", snap(pc(5, oper="down"), up(oper="down", neighbor=None, alias="UPLINK to CORE", in_octets=10**9)))
         assert "F1-SW1|Gi1/0/5" in m.active               # going down while monitored still alarms
     run(go())
 
