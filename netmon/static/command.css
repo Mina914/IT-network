@@ -108,6 +108,11 @@ div.vis-tooltip {
 .inc-meta { grid-column: 1; font-size: var(--fs-1); color: var(--text-3); }
 .inc-meta b { color: var(--text-2); font-weight: 500; }
 .inc-act { grid-column: 2; grid-row: 3; justify-self: end; }
+.inc-tickets { grid-column: 1 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin-top: 2px;
+  font-size: var(--fs-1); color: var(--warn); text-decoration: none; }
+.inc-tickets:hover { text-decoration: underline; }
+.sources li a { display: contents; color: inherit; text-decoration: none; }
+.sources li a:hover { color: var(--text); }
 .inc-act .btn { height: 24px; font-size: var(--fs-1); }
 .all-clear { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; flex: 1; padding: 40px 20px; color: var(--text-3); }
 .all-clear .ring { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok-soft), 0 0 0 8px var(--ok-soft); }

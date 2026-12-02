@@ -8,3 +8,7 @@ config.yaml
 *.pem
 *.key
 home-secrets.db
+
+# never commit an API token
+*token*.txt
+jitbit-token*

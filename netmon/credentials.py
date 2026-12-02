@@ -113,6 +113,7 @@ class MockProvider(SecretsProvider):
         return {"*": SnmpCredential(self.USER, "SHA256", Secret(self.AUTH_KEY), "AES", Secret(self.PRIV_KEY))}
 
     def named_secrets(self):
+        # no Jitbit token here on purpose: a mock token could never reach a real helpdesk
         return {"smtp_password": Secret("mock-smtp-password-DEV-ONLY"),
                 "teams_webhook": Secret("http://127.0.0.1:9/mock-teams-webhook")}
 
@@ -146,6 +147,23 @@ def _read_password_file(name_or_path: str) -> Secret:
     value = p.read_text().strip()
     if not value:
         raise SecretsError(f"database password file {p} is empty")
+    return Secret(value)
+
+
+def read_token_file(path: str) -> Secret:
+    """The Jitbit API token from a file that only the NetMon user can read."""
+    p = Path(path)
+    try:
+        st = p.stat()
+    except OSError:
+        raise SecretsError(f"Jitbit token file {p} is missing or unreadable") from None
+    if os.name != "nt" and st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise SecretsError(f"Jitbit token file {p} is readable by group/others; chmod 600 it")
+    value = p.read_text(encoding="utf-8-sig").strip()
+    if value.lower().startswith("bearer "):
+        value = value[7:].strip()
+    if not value or any(c.isspace() for c in value):
+        raise SecretsError(f"Jitbit token file {p} must contain only the API token, on one line")
     return Secret(value)
 
 
@@ -280,4 +298,12 @@ def apply_secrets(cfg, provider: SecretsProvider | None = None):
         if "teams_webhook" not in named:
             raise SecretsError("Teams is enabled but secret 'teams_webhook' is missing")
         cfg.alerts.teams.webhook_url = named["teams_webhook"]
+    if cfg.jitbit.enabled:
+        if "jitbit_token" in named:
+            cfg.jitbit.token = named["jitbit_token"]
+        elif cfg.jitbit.token_file:
+            cfg.jitbit.token = read_token_file(cfg.jitbit.token_file)
+        else:
+            raise SecretsError("Jitbit is enabled but there is no API token: set jitbit.token_file, "
+                               "or add the secret 'jitbit_token' to the secrets database")
     log.info("loaded SNMPv3 credentials for %d devices from %s provider", len(cfg.devices), provider.name)
