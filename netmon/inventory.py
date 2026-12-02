@@ -158,6 +158,7 @@ class Inventory:
         for name, st in self.monitor.devices.items():
             r = rows.get(name, {})
             out.append({"device": name, "host": st.cfg.host, "is_core": name in self.monitor.core_names(),
+                        "reachable": st.reachable,
                         "active": int(r.get("active") or 0), "total": int(r.get("total") or 0),
                         "ports": int(r.get("ports") or 0), "scan": self.scans.get(name)})
         return out

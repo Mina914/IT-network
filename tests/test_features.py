@@ -542,3 +542,47 @@ def test_mac_table_one_vlan_failing_keeps_the_others(tmp_path):
     assert res["vlans"] == 3 and res["vlans_failed"] == 1
     assert any("context vlan- match prefix" in n for n in res["notes"])
     assert any("ARP" in n for n in res["notes"])
+
+
+def test_mac_table_refused_contexts_are_reported_and_arp_from_new_table(tmp_path):
+    """A switch that answers the vlan-<id> contexts with nothing (our group may not read them)
+    falls back to VLAN 1 only: the scan says so instead of looking OK. A refused context status
+    counts as a failed VLAN. ARP falls back to ipNetToPhysical on newer IOS-XE."""
+    import asyncio
+    from netmon.config import Device
+    from netmon.snmp import FDB, SnmpBackend, SnmpError
+
+    class Fake(SnmpBackend):
+        refuse = False
+
+        async def _target(self, dev):
+            return None
+
+        async def _walk(self, dev, target, oid, context="", required=False):
+            if oid == FDB["vlans"]:
+                return {(1, 1): 1, (1, 10): 1, (1, 20): 1}
+            if context:
+                if self.refuse and required:
+                    raise SnmpError("walk failed: authorizationError")
+                return {}
+            if oid == FDB["fdb_port"]:
+                return {(0xaa, 0xbb, 0xcc, 0, 0, 9): 1}
+            if oid == FDB["fdb_status"]:
+                return {(0xaa, 0xbb, 0xcc, 0, 0, 9): 3}
+            if oid == FDB["bridge_if"]:
+                return {(1,): 10101}
+            if oid == FDB["arp_phys"]:
+                return {(30, 1, 4, 10, 1, 10, 50): bytes([0xaa, 0xbb, 0xcc, 0, 0, 1]),
+                        (30, 2, 16) + (0,) * 16: bytes(6)}
+            return {}
+
+    res = asyncio.run(Fake()._poll_fdb(Device("SW", "10.0.0.9")))
+    assert res["macs"] == [("aa:bb:cc:00:00:09", None, 10101)]
+    assert any("came back empty" in n and "context vlan- match prefix" in n for n in res["notes"])
+    assert res["arp"] == [("10.1.10.50", "aa:bb:cc:00:00:01")]
+
+    f = Fake()
+    f.refuse = True
+    res = asyncio.run(f._poll_fdb(Device("SW", "10.0.0.9")))
+    assert res["vlans_failed"] == 3
+    assert any("3 of 3 VLAN MAC tables not readable" in n for n in res["notes"])
