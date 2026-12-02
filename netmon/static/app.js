@@ -990,15 +990,18 @@
   });
   async function loadSwitchMacs() {
     const rows = await api("/api/inventory/switches").catch(() => []);
-    const scanTxt = (s) => {
-      if (!s) return `<span class="muted">not scanned yet</span>`;
+    const scanTxt = (s, r) => {
+      if (!s) return r.reachable === false
+        ? `<span class="pill alarm">Not scanned</span> <span class="muted small">the switch does not answer SNMP, see Device health</span>`
+        : `<span class="muted">not scanned yet</span>`;
+      const ipTxt = s.arp ? ` · ${s.arp} IPs (ARP)` : "";
       if (s.error) return `<span class="pill alarm" title="${esc(s.error)}">Failed</span> <span class="muted small">${esc(s.error)}</span>`;
       if (s.notes && s.notes.length) return `<span class="pill warnp">Partial</span> <span class="muted small">${esc(s.notes.join(" · "))}</span>`;
-      return `<span class="pill up">OK</span> <span class="muted small">${s.table} in table${s.vlans != null ? ` · ${s.vlans} VLANs` : ""} · ${ago(s.ts)}</span>`;
+      return `<span class="pill up">OK</span> <span class="muted small">${s.table} in table${s.vlans != null ? ` · ${s.vlans} VLANs` : ""}${ipTxt} · ${ago(s.ts)}</span>`;
     };
     $("swMacTable").innerHTML = `<thead><tr><th>Switch</th><th class="num">Devices now</th><th class="num">Seen in total</th><th class="num">Ports</th><th>Last MAC table scan</th></tr></thead><tbody>` +
       rows.map((r) => `<tr data-macdev="${esc(r.device)}" class="clickable"><td><b>${esc(r.device)}</b>${r.is_core ? ` <span class="tag">CORE</span>` : ""} <span class="muted small">${esc(r.host)}</span></td>
-        <td class="num">${r.active}</td><td class="num">${r.total}</td><td class="num">${r.ports}</td><td>${scanTxt(r.scan)}</td></tr>`).join("") + "</tbody>";
+        <td class="num">${r.active}</td><td class="num">${r.total}</td><td class="num">${r.ports}</td><td>${scanTxt(r.scan, r)}</td></tr>`).join("") + "</tbody>";
   }
   $("swMacTable").addEventListener("click", async (e) => {
     const tr = e.target.closest("tr[data-macdev]"); if (!tr) return;

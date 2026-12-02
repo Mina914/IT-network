@@ -95,6 +95,7 @@ FDB = {
     "bridge_if":  "1.3.6.1.2.1.17.1.4.1.2",            # dot1dBasePortIfIndex
     "qfdb_port":  "1.3.6.1.2.1.17.7.1.2.2.1.2",        # Q-BRIDGE fallback (no context)
     "arp":        "1.3.6.1.2.1.4.22.1.2",              # ipNetToMediaPhysAddress
+    "arp_phys":   "1.3.6.1.2.1.4.35.1.4",              # ipNetToPhysicalPhysAddress (newer IOS-XE)
 }
 
 # ethernetCsmacd, ieee8023adLag (port-channel). Add 53 to include SVIs (Vlan interfaces).
@@ -396,6 +397,7 @@ class SnmpBackend:
             notes.append(f"{len(failed)} of {len(vlans)} VLAN MAC tables not readable (e.g. VLAN {failed[0]}): "
                          "allow the SNMPv3 contexts on the switch with "
                          "'snmp-server group <group> v3 priv read <view> context vlan- match prefix'")
+        per_vlan_empty = not seen and len(vlans) > 1
         if not seen:
             # no per-VLAN contexts: Q-BRIDGE (all VLANs at once) or the default context (VLAN 1)
             try:
@@ -411,18 +413,30 @@ class SnmpBackend:
                         seen.setdefault(m[0], m)
             except SnmpError as e:
                 notes.append(f"bridge table not readable: {e}")
+            if per_vlan_empty and seen and not failed:
+                # every VLAN came back empty but the default context (VLAN 1) did not: the switch
+                # answers the vlan-<id> contexts without data, i.e. our SNMPv3 group may not read them
+                notes.append(f"the {len(vlans)} per-VLAN MAC tables came back empty, only VLAN 1 was read: "
+                             "allow the SNMPv3 contexts on the switch with "
+                             "'snmp-server group <group> v3 priv read <view> context vlan- match prefix'")
         arp = []
         try:
             for idx, val in (await self._walk(dev, target, FDB["arp"])).items():
                 if len(idx) == 5:
                     arp.append((".".join(str(x) for x in idx[1:]), mac_from_bytes(bytes(val))))
+            if not arp:     # newer IOS-XE fills only the ipNetToPhysical table
+                for idx, val in (await self._walk(dev, target, FDB["arp_phys"])).items():
+                    # index: ifIndex, addressType (1 = IPv4), length 4, a, b, c, d
+                    if len(idx) == 7 and idx[1] == 1 and idx[2] == 4:
+                        arp.append((".".join(str(x) for x in idx[3:]), mac_from_bytes(bytes(val))))
         except SnmpError as e:
             notes.append(f"ARP table not readable: {e}")
         return {"macs": list(seen.values()), "arp": arp, "vlans": len(vlans),
                 "vlans_failed": len(failed), "notes": notes}
 
     async def _bridge_table(self, dev, target, ctx: str, vlan: int | None) -> list[tuple[str, int | None, int]]:
-        fdb = await self._walk(dev, target, FDB["fdb_port"], ctx)
+        # required: a refused context (e.g. authorizationError) is a failed VLAN, not an empty one
+        fdb = await self._walk(dev, target, FDB["fdb_port"], ctx, required=bool(ctx))
         if not fdb:
             return []
         status = await self._walk(dev, target, FDB["fdb_status"], ctx)
