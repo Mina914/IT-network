@@ -11,7 +11,8 @@ from netmon.config import AuthCfg, Config, Device
 
 PW = "correct-horse-battery"
 PAGES = {"/": "index.html", "/login": "login.html", "/problems": "problems.html", "/latest": "latest.html",
-         "/verify": "verify.html", "/report": "report.html", "/m": "mobile.html"}
+         "/verify": "verify.html", "/report": "report.html", "/m": "mobile.html",
+         "/maintenance": "maintenance.html"}
 
 
 @pytest.fixture

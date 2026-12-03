@@ -121,6 +121,14 @@ class Simulator:
                     n = random.randint(1, 20)
                     p.in_errors += n
                     p.crc += n
+                p.in_discards = (p.in_discards or 0) + (random.randint(0, 40) if p.speed >= 10000 else 0)
+                p.out_discards = (p.out_discards or 0) + (random.randint(0, 60) if p.speed >= 10000 else 0)
+                p.in_bcast = (p.in_bcast or 0) + int(dt * random.uniform(2, 30))
+                p.duplex = "full"
+            else:
+                p.in_discards = p.in_discards or 0
+                p.out_discards = p.out_discards or 0
+                p.in_bcast = p.in_bcast or 0
             q = Port(**{k: getattr(p, k) for k in p.__dataclass_fields__})
             q.neighbor = dict(p.neighbor) if (p.neighbor and p.oper == "up") else None
             q.in_bps = q.out_bps = 0.0
@@ -135,6 +143,11 @@ class Simulator:
             "health": self._health(dev.name, now),
             "poe": self._poe(dev.name),
             "info": x["info"],
+            "stp": {"changes": x["stp"], "since_s": 3600},
+            "config": x["config"],
+            "optics": {sp.p.name: {"rx": round(x["rx"].get(sp.p.name, -3.2) + random.uniform(-0.1, 0.1), 2),
+                                   "tx": round(-2.4 + random.uniform(-0.1, 0.1), 2), "rx_low": -14.0}
+                       for sp in self.sw[dev.name].values() if sp.p.speed >= 10000 and sp.p.oper == "up"},
         }
 
     async def poll_status(self, dev: Device) -> dict:
@@ -189,7 +202,16 @@ class Simulator:
                 "bad": {},                       # sensor name -> (state, until)
                 "cpu_spike_until": 0,
                 "poe_budget": None if core else (270.0 if d.name == "F2-SW1" else 437.0),
+                "stp": random.randint(5, 60),
+                # running config changed 2 days ago and saved; F3-SW2 has an unsaved change
+                "config": None,
+                "rx": {"Te1/1/2": -12.9} if d.name == "F4-SW2" else {},     # a weak fibre (near the limit)
             }
+            up = time.time() - self.extra[d.name]["boot"]
+            changed = up - 2 * 86400 if up > 3 * 86400 else up - 600
+            self.extra[d.name]["config"] = {"running_changed": int(changed),
+                                            "running_saved": int(changed + 30) if d.name != "F3-SW2" else int(changed - 86400),
+                                            "startup_changed": int(changed + 30) if d.name != "F3-SW2" else int(changed - 86400)}
             for sp in self.sw[d.name].values():
                 p = sp.p
                 if d.role == "access" and p.name.startswith("Gi") and not p.alias:

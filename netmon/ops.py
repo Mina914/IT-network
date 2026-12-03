@@ -95,6 +95,14 @@ def latest(monitor, device: str | None = None) -> list[dict]:
         if dev.poe and dev.poe.get("budget_w"):
             pct = round(100 * dev.poe.get("used_w", 0) / dev.poe["budget_w"], 1)
             items.append(_item(dev, "Health", "PoE budget used", pct, "%", full, pct < t.poe_budget_percent))
+        if dev.stp:
+            items.append(_item(dev, "System", "Spanning tree topology changes", dev.stp["changes"], ts=full,
+                               ok=f"{dev.cfg.name}|#stp" not in monitor.active))
+        if dev.config and dev.config.get("changed_ts"):
+            items.append(_item(dev, "System", "Configuration last changed",
+                               time.strftime("%Y-%m-%d %H:%M", time.localtime(dev.config["changed_ts"]))
+                               + (" (not saved)" if dev.config.get("unsaved") else ""),
+                               ts=full, ok=not dev.config.get("unsaved")))
         for p in sorted(dev.ports.values(), key=lambda p: p.ifindex):
             label = f"{p.name}" + (f" ({p.alias})" if p.alias else "")
             if p.admin != "up":
@@ -111,6 +119,25 @@ def latest(monitor, device: str | None = None) -> list[dict]:
                 if p.util is not None:
                     items.append(_item(dev, "Interfaces", f"{label}: utilisation", p.util, "%", full,
                                        p.util < t.utilization_percent, port=p.name))
+            name = dev.cfg.name
+            if p.errdisable:
+                items.append(_item(dev, "Interfaces", f"{label}: err-disabled", p.errdisable, ts=full, ok=False, port=p.name))
+            if p.oper == "up" and p.duplex:
+                items.append(_item(dev, "Interfaces", f"{label}: duplex", p.duplex, ts=full, ok=p.duplex == "full",
+                                   port=p.name))
+            if p.in_discards is not None and (p.in_discards or p.out_discards):
+                items.append(_item(dev, "Interfaces", f"{label}: discards (in / out)",
+                                   f"{p.in_discards} / {p.out_discards or 0}", ts=full,
+                                   ok=f"{name}|{p.name}|disc" not in monitor.active, port=p.name))
+            if p.bcast_pps:
+                items.append(_item(dev, "Interfaces", f"{label}: broadcast packets", p.bcast_pps, "pps", full,
+                                   ok=p.bcast_pps < t.broadcast_pps, port=p.name))
+            if p.rx_dbm is not None:
+                low = p.rx_low_dbm if p.rx_low_dbm is not None else t.sfp_rx_low_dbm
+                items.append(_item(dev, "Interfaces", f"{label}: SFP receive power", p.rx_dbm, "dBm", full,
+                                   ok=p.rx_dbm > low, port=p.name))
+            if p.tx_dbm is not None:
+                items.append(_item(dev, "Interfaces", f"{label}: SFP transmit power", p.tx_dbm, "dBm", full, port=p.name))
             errs = p.in_errors + p.out_errors
             if errs or p.crc:
                 items.append(_item(dev, "Interfaces", f"{label}: errors (in+out / CRC)", f"{errs} / {p.crc}",

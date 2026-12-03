@@ -58,6 +58,10 @@ alerts:
   alert_on: core               # alarm on uplinks, core ports, switches down, rising errors/CRC
   core_switches: []            # empty: role: core below, else detected from CDP
 
+# The availability report is saved every Sunday at 07:00 in the "reports" folder next to this file.
+reports:
+  schedule: weekly             # daily | weekly | monthly | off
+
 # patch_panels_csv: patch-panels.csv   # optional, a CSV placed in this folder
 
 # Your switches. role: core | distribution | access    floor: number shown on the map

@@ -27,6 +27,16 @@ A small, self-hosted monitoring system for Cisco switches:
 | **Mobile page** | `/m`: alarms and switch status, sized for a phone. |
 | **VLAN changes** | An event when an access port's VLAN changes. |
 | **CRC errors** | A CRC column per port (EtherLike-MIB), plus an alarm when CRC errors keep growing. |
+| **Loop and storm detection** | A **Disaster-level alarm** when a port receives a broadcast storm (any port, PC ports too, because a loop on one access port stops the whole floor), when syslog reports a MAC address flapping between two ports, and a warning when spanning tree keeps changing. |
+| **Err-disabled ports** | The switch shut a port itself (BPDU guard, port security, storm control, link flap...). Read from CISCO-ERR-DISABLE-MIB, with the reason; syslog `%PM-4-ERR_DISABLE` is a hint. Alarm on uplinks and core ports, event on PC ports. |
+| **Speed and duplex** | A warning when an uplink or core port links slower than it normally does (10G → 1G after a re-plug) or runs half duplex. A lower speed that stays for a day becomes the new normal. |
+| **Discards** | Dropped packets on uplinks and core ports (ifIn/OutDiscards), with the same "keeps growing" rule as CRC errors: congestion before users complain. |
+| **SFP light levels** | Receive and transmit power (dBm) of every optic that reports it, with a warning near the switch's own low limit: a dirty connector or dying SFP is found before the link drops. |
+| **Config change detection** | "Configuration changed on OC-F2-SW2 at 10:42 by admin (not saved yet)", read with read-only SNMP (CISCO-CONFIG-MAN-MIB) and syslog `%SYS-5-CONFIG_I`. No SSH or write access. Compliance flags switches with unsaved changes. |
+| **Maintenance windows** | `/maintenance`: pick switches, a start and a length. Their problems are shown with a MAINTENANCE tag but make no sound and send nothing; a problem still open when the window ends becomes a normal problem. |
+| **Traffic baseline** | A warning when an uplink carries far more (or far less) than it usually does at that hour of the week, learned from the hourly history (needs 3 weeks). |
+| **Capacity and free ports** | The report shows each uplink's 95th percentile, its 30-day trend and when it would reach 80%, plus access ports not used for 30 days. |
+| **Scheduled reports** | The availability report is saved as an HTML file every week (`reports:` in the config); the report page lists them. |
 | **HTTPS** | `python -m netmon -c config.yaml cert --host <server-ip>` creates a certificate; set `web.tls_cert` and `web.tls_key` in the config. Login cookies then only travel encrypted. |
 | **Command center** | One interface for every page: a sidebar, live status in the top bar, a status strip (switches, uplinks, ports, problems by severity), the CDP topology, an incident stream with acknowledge, and a fleet matrix with every switch's ports and vitals. Click any switch for the inspector (faceplate, vitals, ports, graphs). **Ctrl K** (or **/**) searches switches, pages and devices. |
 | **Look** | Dark and light themes, a **wall display** mode for NOC screens and TVs (press **W**), works on phones, and your company name, colour and logo (`branding:` in the config). Fonts and icons are bundled, so nothing is loaded from the internet. |

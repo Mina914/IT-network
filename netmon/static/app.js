@@ -440,7 +440,7 @@
         const l = levelOf(a);
         return `
         <div class="inc ${a.acked_by ? "acked" : ""}" style="--c:var(--sev-${l})" data-dev="${esc(a.device)}" data-port="${esc(a.port || "")}" tabindex="0">
-          <div class="inc-top"><span class="sev ${l}">${LEVEL_LABEL[l]}</span><span class="inc-dev">${esc(a.device)}${a.port ? ` · ${esc(a.port)}` : ""}</span></div>
+          <div class="inc-top"><span class="sev ${l}">${LEVEL_LABEL[l]}</span><span class="inc-dev">${esc(a.device)}${a.port ? ` · ${esc(a.port)}` : ""}</span>${a.maint ? `<span class="tag" title="Raised during a maintenance window: no sound, no email/Teams">MAINTENANCE</span>` : ""}</div>
           <div class="dur" data-since="${a.raised_ts}" title="Open for">${fmtDur(Date.now() / 1000 - a.raised_ts)}</div>
           <div class="inc-msg">${esc(a.message)}</div>
           <div class="inc-meta">Since ${fmtTime(a.raised_ts)}${a._acking ? " · acknowledging…" : a.acked_by ? ` · acknowledged by <b>${esc(a.acked_by)}</b>` : ""}</div>
@@ -474,7 +474,7 @@
     render();
   }
   function renderBanner() {
-    const un = [...S.alarms.values()].filter((a) => !a.acked_by && a.severity === "critical").sort((a, b) => b.raised_ts - a.raised_ts);
+    const un = [...S.alarms.values()].filter((a) => !a.acked_by && !a.maint && a.severity === "critical").sort((a, b) => b.raised_ts - a.raised_ts);
     $("banner").hidden = !un.length;
     if (un.length) {
       $("bannerText").textContent = `${un[0].message}${un.length > 1 ? `   ·   +${un.length - 1} more` : ""}`;
@@ -518,7 +518,7 @@
     });
   }
   document.addEventListener("click", () => { if (soundOn) ensureAudio(); }, { once: true });
-  setInterval(() => { if ([...S.alarms.values()].some((a) => !a.acked_by && a.severity === "critical")) beep(); }, 20000);
+  setInterval(() => { if ([...S.alarms.values()].some((a) => !a.acked_by && !a.maint && a.severity === "critical")) beep(); }, 20000);
 
   // ------------------------------------------------------------------ activity
   let newEventIds = new Set();
@@ -671,6 +671,9 @@
       chip("Verified", ago(d.last_verified), d.stale ? "err" : ""),
       chip("Full refresh", ago(d.last_poll)),
       d.pending ? chip("Confirming", `${d.pending} port change${d.pending > 1 ? "s" : ""}`) : "",
+      d.maintenance ? chip("Maintenance", `until ${fmtTime(d.maintenance.end_ts)}${d.maintenance.reason ? ` · ${d.maintenance.reason}` : ""}`, "wide") : "",
+      d.config && d.config.changed_ts ? chip("Config changed", `${ago(d.config.changed_ts)}${d.config.by ? ` by ${d.config.by}` : ""}${d.config.unsaved ? " · NOT SAVED" : ""}`, d.config.unsaved ? "err" : "") : "",
+      d.stp ? chip("STP changes", `${d.stp.changes}${d.stp.since_s != null ? ` · last ${fmtDur(d.stp.since_s)} ago` : ""}`) : "",
       d.last_error ? chip("Error", d.last_error, "err wide") : "",
     ].join("");
 
@@ -754,6 +757,12 @@
       f("PoE", p.poe_w ? `${p.poe_w.toFixed(1)} W` : "—"),
       f("CRC (since boot)", (p.crc || 0).toLocaleString(), p.crc ? "warnf" : ""),
       f("Errors in / out (since boot)", `${p.in_errors.toLocaleString()} / ${p.out_errors.toLocaleString()}`, errs ? "warnf" : ""),
+      p.in_discards != null ? f("Discards in / out (since boot)", `${p.in_discards.toLocaleString()} / ${(p.out_discards || 0).toLocaleString()}`) : "",
+      up && p.duplex ? f("Duplex", esc(p.duplex), p.duplex === "half" ? "err" : "") : "",
+      up && p.usual_speed && p.speed < p.usual_speed ? f("Normal speed", fmtSpeed(p.usual_speed), "err") : "",
+      p.bcast_pps != null ? f("Broadcasts", `${Math.round(p.bcast_pps).toLocaleString()} packets/s`, p.bcast_pps >= (S.thresholds.broadcast_pps || 2000) ? "err" : "") : "",
+      p.rx_dbm != null ? f("SFP light rx / tx", `${p.rx_dbm.toFixed(1)} / ${p.tx_dbm != null ? p.tx_dbm.toFixed(1) : "—"} dBm`, p.rx_dbm <= (p.rx_low_dbm ?? S.thresholds.sfp_rx_low_dbm ?? -20) ? "err" : "") : "",
+      p.errdisable ? f("Err-disabled", `${esc(p.errdisable)} (needs shutdown / no shutdown)`, "err") : "",
       f("Neighbour (CDP)", p.neighbor ? `${esc(p.neighbor.device)} <span class="mono">${esc(p.neighbor.port)}</span>${p.neighbor.platform ? ` <span class="muted">${esc(p.neighbor.platform)}</span>` : ""}` : "—"),
       f("Patch / location", p.patch ? `${esc(p.patch.panel)}/${p.patch.panel_port} ${esc(p.patch.location || "")}` : "—"),
       f("Alarms when down", p.watch ? `Yes: ${esc(p.watch)}` : p.never_used ? "No: never used, no traffic since the switch started" : "No, only logged as an event"),
@@ -1116,7 +1125,7 @@
         S.events.unshift(d); newEventIds.add(d.id);
         if (S.events.length > 500) S.events.length = 500;
         break;
-      case "alarm_raised": S.alarms.set(d.id, d); beep(d.severity !== "critical"); break;
+      case "alarm_raised": S.alarms.set(d.id, d); if (!d.maint) beep(d.severity !== "critical"); break;
       case "alarm_updated": if (S.alarms.has(d.id)) S.alarms.set(d.id, d); break;
       case "alarm_cleared": S.alarms.delete(d.id); break;
     }
