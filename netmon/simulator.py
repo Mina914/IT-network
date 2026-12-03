@@ -172,7 +172,8 @@ class Simulator:
         macs = [(m["mac"], self.sw[dev.name][pn].p.vlan, self.sw[dev.name][pn].p.ifindex)
                 for (dn, pn), m in self.macs.items() if dn == dev.name and self.sw[dn][pn].p.oper == "up"]
         arp = [(m["ip"], m["mac"]) for m in self.macs.values()] if dev.role == "core" else []
-        return {"macs": macs, "arp": arp}
+        vlan_ids = sorted({sp.p.vlan for sp in self.sw[dev.name].values() if sp.p.vlan is not None and not sp.p.trunk})
+        return {"macs": macs, "arp": arp, "vlans": len(vlan_ids), "vlan_ids": vlan_ids}
 
     # ------------------------------------------------------------------ extras (health, PoE, MACs, panels)
     def _extras(self):

@@ -111,6 +111,38 @@ def test_export_round_trip(tmp_path):
     assert strip(w.list()["vlans"]) == strip(v.list()["vlans"])
 
 
+def test_switch_vlans_named_from_the_reference(tmp_path):
+    from netmon.monitor import Port
+    v = VlanStore(Database(str(tmp_path / "v.db")))
+    v.import_csv(VLAN_CSV, "t")
+    ports = [Port(1, "Gi1/0/1", vlan=10, oper="up"), Port(2, "Gi1/0/2", vlan=10),
+             Port(3, "Gi1/0/3", vlan=11), Port(4, "Gi1/0/4", vlan=99),
+             Port(5, "Gi1/0/5", vlan=12, trunk=True), Port(6, "Gi1/0/6")]
+    r = v.for_switch(ports, [10, 13, 99])
+    got = {x["vlan_id"]: x for x in r["vlans"]}
+    assert list(got) == [10, 11, 13, 99]                 # trunk VLAN 12 is not counted
+    assert got[10]["name"] == "Sales" and got[10]["network"] == "192.168.10.0/24"
+    assert got[10]["gateway"] == "192.168.10.254" and got[10]["ports"] == ["Gi1/0/1", "Gi1/0/2"]
+    assert got[10]["ports_up"] == 1 and got[10]["on_switch"]
+    assert got[11]["name"] == "Support / Support again"   # listed twice: both names, the subnet of the one with a network
+    assert got[11]["network"] == "192.168.11.0/27" and got[11]["mark"] == "green"
+    assert got[13]["ports"] == [] and got[13]["network"] == "192.168.12.0/28"   # on the switch, no access port
+    assert not got[99]["described"] and got[99]["name"] == "" and r["undescribed"] == 1
+    assert v.for_switch(ports)["switch_list"] is False
+
+
+def test_switch_vlans_api(client):
+    login(client, "admin1")
+    client.post("/api/vlans", json={"vlan_id": 10, "name": "Sales", "cidr": "192.168.10.0/24"}, headers=H)
+    from netmon.monitor import Port
+    client.app.state.monitor.devices["SW1"].ports = {1: Port(1, "Gi1/0/1", vlan=10), 2: Port(2, "Gi1/0/2", vlan=20)}
+    client.post("/api/logout", headers=H)
+    login(client, "view1")
+    body = client.get("/api/devices/SW1/vlans").json()
+    assert [(x["vlan_id"], x["name"], x["described"]) for x in body["vlans"]] == [(10, "Sales", True), (20, "", False)]
+    assert client.get("/api/devices/NOPE/vlans").status_code == 404
+
+
 @pytest.fixture
 def client(tmp_path):
     cfg = Config(db_path=str(tmp_path / "api.db"), auth=AuthCfg(enabled=True))

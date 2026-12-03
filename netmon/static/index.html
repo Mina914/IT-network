@@ -155,6 +155,13 @@
     <div class="insp-scroll">
       <div class="vitals" id="dInfo"></div>
       <div class="chassis"><div id="dFace" class="faceplate"></div></div>
+      <details class="sw-vlans" id="dVlans" open hidden>
+        <summary><b>VLANs on this switch</b> <span class="muted small" id="dVlansSub"></span></summary>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th>VLAN</th><th>Name / description</th><th>Subnet</th><th>Gateway</th><th>Access ports</th><th>Notes</th></tr></thead>
+          <tbody id="dVlansBody"></tbody>
+        </table></div>
+      </details>
       <div id="portView" class="port-view" hidden>
         <div class="pv-head">
           <button class="btn sm ghost" id="pvBack"><svg class="ico sm" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>All ports</button>

@@ -181,6 +181,36 @@ class VlanStore:
         return {"vlans": rows, "static": statics,
                 "flagged": sum(1 for r in rows if r["flags"]), "count": len(rows)}
 
+    def for_switch(self, ports, switch_vlans=None) -> dict:
+        """The VLANs of one switch, each with its name, subnet and notes from the reference list.
+        A VLAN counts when an access port carries it or when the switch itself reports it
+        (its VTP VLAN table, read with the MAC table scan). Trunks carry many VLANs and are
+        not counted as members of any one."""
+        ref: dict[int, list] = {}
+        for r in self.list()["vlans"]:
+            ref.setdefault(r["vlan_id"], []).append(r)
+        members: dict[int, list] = {}
+        for p in ports:
+            if p.vlan is not None and not p.trunk:
+                members.setdefault(int(p.vlan), []).append(p)
+        on_switch = {int(v) for v in switch_vlans or []}
+        out = []
+        for vid in sorted(set(members) | on_switch):
+            rows = ref.get(vid, [])
+            main = next((r for r in rows if r["network"]), rows[0] if rows else {})
+            ps = sorted(members.get(vid, []), key=lambda p: p.ifindex)
+            out.append({
+                "vlan_id": vid, "described": bool(rows),
+                "name": " / ".join(dict.fromkeys(r["name"] for r in rows if r["name"])),
+                "network": main.get("network") or main.get("cidr") or "",
+                "gateway": main.get("gateway") or "", "mark": main.get("mark") or "",
+                "notes": "; ".join(dict.fromkeys(r["notes"] for r in rows if r["notes"])),
+                "on_switch": vid in on_switch,
+                "ports": [p.name for p in ps], "ports_up": sum(1 for p in ps if p.oper == "up"),
+            })
+        return {"vlans": out, "switch_list": switch_vlans is not None,
+                "undescribed": sum(1 for v in out if not v["described"])}
+
     def add(self, body: dict, by: str) -> int:
         v = check_vlan(body)
         cur = self.db.execute(
