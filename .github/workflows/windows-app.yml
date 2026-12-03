@@ -1,7 +1,8 @@
 name: Windows app
 
 # Builds NetMon-Setup-<version>.exe and a portable zip on a Windows machine.
-# Download them from the run's "Artifacts" section. A tag like v0.2.0 also makes a GitHub release.
+# Download them from the run's "Artifacts" section. On master, a new version number in
+# netmon/__init__.py (or a tag like v0.2.0) also publishes a GitHub release with both files.
 on:
   push:
     branches: [master]
@@ -68,7 +69,7 @@ jobs:
           retention-days: 30
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -77,7 +78,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
-      - name: Publish the release
+      - name: Publish the release (once per version)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" out/*/* --repo "${{ github.repository }}" --title "NetMon ${{ github.ref_name }}" --generate-notes
+          REPO: ${{ github.repository }}
+        run: |
+          file=$(ls out/*/NetMon-Setup-*.exe | head -1)
+          version=$(basename "$file" .exe); version=${version#NetMon-Setup-}
+          tag="v$version"
+          if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+            echo "release $tag already exists: nothing to do"; exit 0
+          fi
+          gh release create "$tag" out/*/* --repo "$REPO" --target "${{ github.sha }}" \
+            --title "NetMon $version" --generate-notes
