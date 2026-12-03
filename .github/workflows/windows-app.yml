@@ -1,0 +1,83 @@
+name: Windows app
+
+# Builds NetMon-Setup-<version>.exe and a portable zip on a Windows machine.
+# Download them from the run's "Artifacts" section. A tag like v0.2.0 also makes a GitHub release.
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller pytest httpx
+
+      - name: Test
+        run: python -m pytest -q
+
+      - name: Build NetMon.exe
+        run: python -m PyInstaller --noconfirm --clean packaging/windows/netmon.spec
+
+      - name: Check the exe starts (demo mode)
+        shell: pwsh
+        run: |
+          $env:NETMON_HOME = "$env:RUNNER_TEMP\netmon-home"
+          $p = Start-Process dist\NetMon\NetMon.exe -ArgumentList "--demo","--no-browser" -PassThru -NoNewWindow
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep 2
+            try { if ((Invoke-WebRequest http://127.0.0.1:8080/api/state -UseBasicParsing).StatusCode -eq 200) { $ok = $true; break } } catch {}
+          }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw "NetMon.exe did not answer on port 8080" }
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $version = python -c "import netmon; print(netmon.__version__)"
+          if ("${{ github.ref_type }}" -eq "tag") { $version = "${{ github.ref_name }}".TrimStart("v") }
+          "VERSION=$version" | Out-File -Append $env:GITHUB_ENV
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc "/DAppVersion=$version" packaging\windows\netmon.iss
+          if ($LASTEXITCODE) { throw "Inno Setup failed" }
+          Compress-Archive -Path dist\NetMon -DestinationPath "dist\NetMon-portable-$version.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetMon-Windows-${{ env.VERSION }}
+          path: |
+            dist/NetMon-Setup-*.exe
+            dist/NetMon-portable-*.zip
+          retention-days: 30
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" out/*/* --repo "${{ github.repository }}" --title "NetMon ${{ github.ref_name }}" --generate-notes

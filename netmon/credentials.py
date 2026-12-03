@@ -113,7 +113,6 @@ class MockProvider(SecretsProvider):
         return {"*": SnmpCredential(self.USER, "SHA256", Secret(self.AUTH_KEY), "AES", Secret(self.PRIV_KEY))}
 
     def named_secrets(self):
-        # no Jitbit token here on purpose: a mock token could never reach a real helpdesk
         return {"smtp_password": Secret("mock-smtp-password-DEV-ONLY"),
                 "teams_webhook": Secret("http://127.0.0.1:9/mock-teams-webhook")}
 
@@ -144,26 +143,9 @@ def _read_password_file(name_or_path: str) -> Secret:
     # always reported as 0o666, so the file's NTFS ACL is the control there.
     if os.name != "nt" and st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise SecretsError(f"database password file {p} is readable by group/others; chmod 600 it")
-    value = p.read_text().strip()
+    value = p.read_text(encoding="utf-8-sig").strip()
     if not value:
         raise SecretsError(f"database password file {p} is empty")
-    return Secret(value)
-
-
-def read_token_file(path: str) -> Secret:
-    """The Jitbit API token from a file that only the NetMon user can read."""
-    p = Path(path)
-    try:
-        st = p.stat()
-    except OSError:
-        raise SecretsError(f"Jitbit token file {p} is missing or unreadable") from None
-    if os.name != "nt" and st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-        raise SecretsError(f"Jitbit token file {p} is readable by group/others; chmod 600 it")
-    value = p.read_text(encoding="utf-8-sig").strip()
-    if value.lower().startswith("bearer "):
-        value = value[7:].strip()
-    if not value or any(c.isspace() for c in value):
-        raise SecretsError(f"Jitbit token file {p} must contain only the API token, on one line")
     return Secret(value)
 
 
@@ -261,11 +243,97 @@ class DatabaseProvider(SecretsProvider):
         return {str(name): Secret(str(value)) for name, value in self._load()[1] if value is not None}
 
 
+# ---------------------------------------------------------------- Windows (desktop app)
+def _dpapi(data: bytes, protect: bool) -> bytes:
+    """Windows DPAPI: only this Windows user on this PC can decrypt what it encrypted."""
+    if os.name != "nt":
+        raise SecretsError("secrets.provider: windows works only on Windows")
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    buf = ctypes.create_string_buffer(data, len(data))
+    src, out = Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), Blob()
+    crypt32, kernel32 = ctypes.windll.crypt32, ctypes.windll.kernel32
+    fn = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
+    ok = fn(ctypes.byref(src), None, None, None, None, 0x1, ctypes.byref(out))   # 0x1 = no UI
+    if not ok:
+        raise SecretsError("Windows could not " + ("encrypt" if protect else "decrypt") +
+                           " the SNMP credentials (they only open for the Windows user who saved them)")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        kernel32.LocalFree(out.pbData)
+
+
+class WindowsProvider(SecretsProvider):
+    """Desktop app: SNMPv3 credentials typed in once with `NetMon.exe snmp-credentials` and
+    kept in a file encrypted with Windows DPAPI. The file opens only for the same Windows
+    user on the same PC, so copying it to another PC or sharing it does not leak the keys."""
+    name = "windows"
+    protect = staticmethod(lambda b: _dpapi(b, True))
+    unprotect = staticmethod(lambda b: _dpapi(b, False))
+
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def _read(self) -> dict:
+        if not self.path.is_file():
+            return {}
+        import json
+        try:
+            raw = json.loads(self.unprotect(self.path.read_bytes()).decode("utf-8"))
+        except SecretsError:
+            raise
+        except Exception:
+            raise SecretsError(f"{self.path.name} is damaged; save the SNMP credentials again") from None
+        return raw if isinstance(raw, dict) else {}
+
+    def snmp_credentials(self):
+        rows = self._read()
+        if not rows:
+            raise SecretsError("no SNMPv3 credentials saved on this PC yet: run  NetMon.exe snmp-credentials")
+        return {name: SnmpCredential(r["user"], r["auth_protocol"], Secret(r["auth_key"]),
+                                     r["priv_protocol"], Secret(r["priv_key"])) for name, r in rows.items()}
+
+    def save(self, device: str, cred: SnmpCredential, allow_weak_crypto: bool = False):
+        import json
+        c = validate_credential(cred, device, allow_weak_crypto)
+        rows = self._read()
+        rows[device or "*"] = {"user": c.user, "auth_protocol": c.auth_protocol, "auth_key": c.auth_key.reveal(),
+                               "priv_protocol": c.priv_protocol, "priv_key": c.priv_key.reveal()}
+        blob = self.protect(json.dumps(rows).encode("utf-8"))
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_bytes(blob)
+        os.replace(tmp, self.path)
+
+    def remove(self, device: str) -> bool:
+        import json
+        rows = self._read()
+        if rows.pop(device or "*", None) is None:
+            return False
+        self.path.write_bytes(self.protect(json.dumps(rows).encode("utf-8")))
+        return True
+
+    def saved_names(self) -> list[str]:
+        return sorted(self._read())
+
+
+def windows_credentials_path(cfg) -> Path:
+    p = Path(cfg.secrets.get("file") or "snmp-credentials.dat")
+    return p if p.is_absolute() else Path(cfg.config_dir or ".") / p
+
+
 def build_provider(cfg) -> SecretsProvider:
     kind = (cfg.secrets.get("provider") or "").lower()
+    if kind == "windows":
+        return WindowsProvider(windows_credentials_path(cfg))
     if cfg.environment == "production":
         if kind != "database":
-            raise SecretsError("production requires secrets.provider: database")
+            raise SecretsError("production requires secrets.provider: database or windows")
         return DatabaseProvider(cfg.secrets)
     if kind in ("", "mock"):
         return MockProvider()
@@ -298,12 +366,4 @@ def apply_secrets(cfg, provider: SecretsProvider | None = None):
         if "teams_webhook" not in named:
             raise SecretsError("Teams is enabled but secret 'teams_webhook' is missing")
         cfg.alerts.teams.webhook_url = named["teams_webhook"]
-    if cfg.jitbit.enabled:
-        if "jitbit_token" in named:
-            cfg.jitbit.token = named["jitbit_token"]
-        elif cfg.jitbit.token_file:
-            cfg.jitbit.token = read_token_file(cfg.jitbit.token_file)
-        else:
-            raise SecretsError("Jitbit is enabled but there is no API token: set jitbit.token_file, "
-                               "or add the secret 'jitbit_token' to the secrets database")
     log.info("loaded SNMPv3 credentials for %d devices from %s provider", len(cfg.devices), provider.name)

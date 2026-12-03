@@ -99,7 +99,7 @@
     if (key.includes("|#")) {
       const kind = key.split("|#")[1].split(":")[0];
       if (sev === "critical") return "high";
-      return ["temp", "fan", "psu", "loss", "tickets"].includes(kind) ? "average" : "warning";
+      return ["temp", "fan", "psu", "loss"].includes(kind) ? "average" : "warning";
     }
     return sev === "critical" ? "high" : "warning";
   };
@@ -406,7 +406,6 @@
     const src = [
       ["ok", "SNMPv3", p.interval ? every(p.interval) : "on"],
       [p.ping ? "ok" : "off", "Ping", p.ping ? every(p.ping) : "off"],
-      deskSource(),
       ["off", "Zabbix", "planned"],
     ];
     $("sources").innerHTML = src.map(([c, k, v, tip, href]) => {
@@ -415,21 +414,6 @@
       return `<li class="${c === "off" ? "off" : ""}" title="${esc(title)}">${href ? `<a href="${href}">${inner}</a>` : inner}</li>`;
     }).join("");
   }
-  // Service desk (Jitbit, read-only): open network tickets, or why it is not connected
-  function deskSource() {
-    const d = S.desk;
-    if (!d || !d.configured) return ["off", "Service desk", "not connected", "Jitbit tickets: set jitbit: in config.yaml (read-only). Click for setup.", "/tickets"];
-    if (d.error) return ["bad", "Service desk", "error", `Jitbit: ${d.error}`, "/tickets"];
-    const spikes = d.spikes.length ? ` · ${d.spikes.length} spike${d.spikes.length > 1 ? "s" : ""}` : "";
-    return ["ok", "Service desk", `${d.open_network} net open${spikes}`,
-      `${d.open_network} open network tickets (${d.open} open in total), ${d.network_24h} network tickets in 24 h, ${d.linked_24h} linked to network problems${d.demo ? " · demo tickets" : ""}`, "/tickets"];
-  }
-  async function loadDesk() {
-    try { S.desk = await api("/api/servicedesk/summary"); renderSources(); renderAlarms(); } catch { /* keep the last value */ }
-  }
-  loadDesk();
-  setInterval(loadDesk, 60000);
-
   function applyRole() {
     document.body.classList.toggle("viewer", !isAdmin());
   }
@@ -461,17 +445,12 @@
           <div class="inc-msg">${esc(a.message)}</div>
           <div class="inc-meta">Since ${fmtTime(a.raised_ts)}${a._acking ? " · acknowledging…" : a.acked_by ? ` · acknowledged by <b>${esc(a.acked_by)}</b>` : ""}</div>
           ${a.acked_by || !isAdmin() ? "" : `<div class="inc-act"><button class="btn sm" data-ack="${a.id}">${I("check", "sm")}Acknowledge</button></div>`}
-          ${ticketChip(a)}
         </div>`;
       }).join("");
     }
     renderBanner();
   }
-  function ticketChip(a) {
-    const n = S.desk && S.desk.alarm_tickets ? S.desk.alarm_tickets[a.id] : 0;
-    return n ? `<a class="inc-tickets" href="/tickets" title="Service desk tickets opened around this problem">${I("ticket", "sm")}${n} ticket${n > 1 ? "s" : ""} from affected users</a>` : "";
-  }
-  const openInc = (it) => (S.devices.has(it.dataset.dev) ? openDrawer(it.dataset.dev, it.dataset.port || null) : (location.href = "/tickets"));
+  const openInc = (it) => { if (S.devices.has(it.dataset.dev)) openDrawer(it.dataset.dev, it.dataset.port || null); };
   $("alarmList").addEventListener("click", (e) => {
     const ack = e.target.closest("[data-ack]");
     if (ack) { e.stopPropagation(); doAck([+ack.dataset.ack], ack); return; }
@@ -1140,7 +1119,6 @@
       case "alarm_raised": S.alarms.set(d.id, d); beep(d.severity !== "critical"); break;
       case "alarm_updated": if (S.alarms.has(d.id)) S.alarms.set(d.id, d); break;
       case "alarm_cleared": S.alarms.delete(d.id); break;
-      case "servicedesk": S.desk = d; renderSources(); renderAlarms(); return;
     }
     render();
   }

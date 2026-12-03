@@ -58,7 +58,7 @@
           <td class="nowrap mono muted">${esc(fmtTime(r.raised_ts))}</td>
           <td><span class="sev ${r.level}">${LABEL[r.level]}</span></td>
           <td><span class="${r.status === "PROBLEM" ? "st-problem" : "st-resolved"}">${r.status}</span></td>
-          <td class="nowrap">${r.device === "Service desk" ? `<a href="/tickets" title="Open the service desk tickets">${esc(r.device)}</a>` : `<a href="/#switch=${encodeURIComponent(r.device)}" title="Inspect ${esc(r.device)}">${esc(r.device)}</a>`}</td>
+          <td class="nowrap"><a href="/#switch=${encodeURIComponent(r.device)}" title="Inspect ${esc(r.device)}">${esc(r.device)}</a></td>
           <td>${esc(r.message)}</td>
           <td class="nowrap mono muted">${esc(fmtTime(r.cleared_ts)) || "—"}</td>
           <td class="num">${fmtDur(r.duration)}</td>

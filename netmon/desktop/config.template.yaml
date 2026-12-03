@@ -1,0 +1,68 @@
+# NetMon settings for THIS computer.
+#
+# The NetMon app keeps this file in your own settings folder (Start menu: "NetMon settings"),
+# so every teammate has their own copy. It holds NO secrets: NetMon refuses to start if it
+# finds a password, key or token in it. SNMPv3 keys are saved separately, encrypted for your
+# Windows account only (Start menu: "NetMon SNMP credentials").
+#
+# After editing, save this file and restart NetMon.
+
+environment: production
+
+web:
+  host: 127.0.0.1          # only this PC can open the dashboard. 0.0.0.0 = others on the network too
+  port: 8080               # open http://localhost:8080
+
+# Your company's name, colour and logo on every page
+branding:
+  name: NetMon
+  subtitle: Building network monitor
+  accent: ""               # e.g. "#e30613"
+  logo: ""                 # e.g. logo.png placed in this folder
+
+db_path: netmon.db         # history and alarms, kept in this folder
+
+# Where the SNMPv3 credentials come from.
+#   windows  = saved on this PC, encrypted for your Windows account (NetMon.exe snmp-credentials)
+#   database = the company secrets database (see docs/secrets.md in the project)
+secrets:
+  provider: windows
+
+polling:
+  interval_seconds: 300        # full refresh of every switch (5 min)
+  status_interval_seconds: 30  # light port up/down check between full refreshes
+  confirm_polls: 2
+  confirm_delay_seconds: 5
+  fail_threshold: 3
+
+ping:
+  enabled: true
+  interval_seconds: 60
+
+# Syslog gives alarms within a second, but switches send it to ONE address.
+# Turn it on only on the PC the switches send syslog to (logging host <this PC> ... port 5514).
+syslog:
+  enabled: false
+  port: 5514
+
+verify:
+  enabled: true
+  interval_seconds: 900
+
+# Dashboard login. The first-start setup creates your admin user.
+auth:
+  enabled: true
+  session_hours: 12
+
+alerts:
+  alert_on: core               # alarm on uplinks, core ports, switches down, rising errors/CRC
+  core_switches: []            # empty: role: core below, else detected from CDP
+
+# patch_panels_csv: patch-panels.csv   # optional, a CSV placed in this folder
+
+# Your switches. role: core | distribution | access    floor: number shown on the map
+# host: the switch management IP. Remove the # in front of each line you use.
+devices:
+  # - { name: CORE-SW1, host: 10.10.0.1,  role: core,   floor: 0 }
+  # - { name: F1-SW1,   host: 10.10.1.11, role: access, floor: 1 }
+  # - { name: F2-SW1,   host: 10.10.2.11, role: access, floor: 2 }

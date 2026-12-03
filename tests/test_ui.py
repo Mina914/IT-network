@@ -11,8 +11,7 @@ from netmon.config import AuthCfg, Config, Device
 
 PW = "correct-horse-battery"
 PAGES = {"/": "index.html", "/login": "login.html", "/problems": "problems.html", "/latest": "latest.html",
-         "/verify": "verify.html", "/report": "report.html", "/m": "mobile.html",
-         "/tickets": "tickets.html"}
+         "/verify": "verify.html", "/report": "report.html", "/m": "mobile.html"}
 
 
 @pytest.fixture
@@ -38,7 +37,7 @@ def test_every_page_is_served_and_its_files_exist(client):
     for path, name in PAGES.items():
         r = client.get(path)
         assert r.status_code == 200, path
-        assert r.text == (STATIC / name).read_text()
+        assert r.content == (STATIC / name).read_bytes()
         for ref in refs(r.text):
             assert client.get(ref).status_code == 200, f"{path} -> {ref}"
 
@@ -46,7 +45,7 @@ def test_every_page_is_served_and_its_files_exist(client):
 def test_pages_load_nothing_from_other_sites():
     # the CSP only allows our own origin, and NetMon must work without internet access
     for f in [*STATIC.glob("*.html"), *STATIC.glob("*.css"), *STATIC.glob("*.js")]:
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         assert not re.search(r'(?:src|href)="(?:https?:)?//', text), f.name
         assert not re.search(r"url\(\s*['\"]?(?:https?:)?//", text), f.name
         assert "@import" not in text, f.name
@@ -69,6 +68,6 @@ def test_login_page_and_fonts_work_before_signing_in(client):
 
 
 def test_shell_lists_every_page():
-    shell = (STATIC / "shell.js").read_text()
-    for path in ("/problems", "/latest", "/verify", "/report", "/m", "/tickets", "/#finder", "/#health", "/#compliance"):
+    shell = (STATIC / "shell.js").read_text(encoding="utf-8")
+    for path in ("/problems", "/latest", "/verify", "/report", "/m", "/#finder", "/#health", "/#compliance"):
         assert f'"{path}"' in shell, path

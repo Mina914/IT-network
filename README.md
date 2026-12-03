@@ -52,6 +52,53 @@ python3 -m venv .venv
 Open <http://localhost:8080>. The demo simulates 2 core switches and 5 floors with 2 access
 switches each. Click **Simulate failure** in the top bar to see an incident, and the bell button to hear alarms.
 
+## 1a. Windows app for the team (installer)
+
+NetMon also comes as a normal Windows program, so teammates don't need Python or Git.
+
+**Get the installer.** Every push to `master` (and every pull request) builds it on GitHub:
+open the repository's **Actions** tab, pick the latest **Windows app** run, and download
+`NetMon-Windows-<version>` under *Artifacts* (a zip holding `NetMon-Setup-<version>.exe` and a
+portable version). Pushing a tag such as `v0.2.0` also publishes it as a GitHub release. To build
+it on your own PC instead: `powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1`
+(needs Python 3.11+, and Inno Setup 6 for the installer).
+
+**Install.** Run `NetMon-Setup-<version>.exe`. It installs for your Windows user only, so no
+administrator rights are needed. Windows SmartScreen may warn because the installer is not code-signed:
+choose *More info*, then *Run anyway*.
+
+**First start** (Start menu, **NetMon**): a setup window asks for three things.
+1. **Your switches.** `config.yaml` opens in Notepad. Remove the `#` in front of the
+   example lines under `devices:` and enter your switch names and IPs, then save and close Notepad.
+2. **SNMPv3 credentials** (the read-only user on the switches). They are encrypted with Windows
+   DPAPI, so only your Windows account on this PC can open them. They are never written in
+   plain text, never in `config.yaml`, and copying the file to another PC doesn't work.
+3. **Your dashboard login** (admin user).
+
+The browser then opens <http://localhost:8080>. Keep the black NetMon window open, because
+closing it stops NetMon. Starting NetMon again while it is running just opens the browser.
+
+Everything that belongs to one PC lives in **`%LOCALAPPDATA%\NetMon`**: `config.yaml`,
+`snmp-credentials.dat` and `netmon.db` (history, alarms, users). Upgrading or uninstalling
+keeps this folder. The installer contains no IPs, credentials or personal paths, so you can share it freely.
+
+| Start menu item | What it does |
+|---|---|
+| NetMon | Starts monitoring and opens the dashboard |
+| NetMon demo | Simulated building, no switches needed |
+| NetMon setup | Runs the first-start setup again |
+| NetMon settings (config.yaml) | Opens your settings in Notepad (restart NetMon after saving) |
+| NetMon SNMP credentials | Saves new SNMPv3 credentials (`NetMon.exe snmp-credentials list` / `remove`; `--device NAME` for one switch) |
+| NetMon settings folder | Opens `%LOCALAPPDATA%\NetMon` |
+
+Other commands work the same as `python -m netmon`, for example `NetMon.exe user add sara --role viewer`.
+The installer can also start NetMon when you sign in to Windows.
+
+By default, the dashboard is only reachable from the same PC (`web.host: 127.0.0.1`) and syslog is off,
+because switches send syslog to one address. Turn on `syslog.enabled` only on the PC that receives
+it. To use the company secrets database instead of the local credentials, set
+`secrets.provider: database` as in section 2b.
+
 ## 2. Development (mock credentials only)
 
 `config.dev.yaml` uses the built-in **mock** SNMPv3 credentials and a local test agent on
@@ -225,68 +272,6 @@ Severity: switch down = Disaster; uplink / important port down, critical tempera
 PSU = High; SNMP-only outage, packet loss, environment warnings = Average; CPU, memory,
 utilisation, errors, PoE, slow ping = Warning.
 
-### Service desk: Jitbit tickets (read-only)
-
-NetMon can read your Jitbit Helpdesk tickets and put them next to the network problems.
-It only sends **GET** requests: it never creates, changes, assigns or closes a ticket.
-
-- **`/tickets`** (sidebar: Sources, Service desk): tickets sorted into network and other issues,
-  where the user is (switch and port, or floor), and the network problem that was active at
-  that time and place. Below them: **recurring issues** by topic, switch port, floor, user and
-  category. Subjects in Arabic are shown right to left.
-- **Network tickets** are found with English and Arabic keywords, Iraqi dialect included
-  ("ماكو نت", "النت ثكيل", "انقطاع الشبكة", "Wi-Fi keeps disconnecting", ...), and with the
-  Jitbit category (`network_categories`). A "network printer" ticket is not a network ticket.
-- **Where the user is**, best evidence first: a MAC or IP address in the ticket (looked up in
-  NetMon's MAC/ARP tables, so you get the exact switch port), a switch name, the submitter's
-  last IP in Jitbit, your `locations` list, "floor 2" / "الطابق الثاني" in the text, or the
-  user's Jitbit Location.
-- **Linked to a problem** when the problem was active from 60 minutes before to 30 minutes after
-  the ticket was opened, and on the user's port, switch or uplink, or on their floor. A core
-  switch problem affects every floor. A PC port going down never explains another user's ticket.
-- **Ticket spike alarm** (Average): 4 or more network tickets from one floor, or 8 from
-  anywhere, within 30 minutes. The message names the likely cause, for example
-  "Ticket spike: 5 network tickets from floor 2 in 30 min (likely cause: Link down: ...)".
-  It closes by itself when the rate drops.
-- On the command center, an incident shows "3 tickets from affected users", and Data sources
-  shows the open network tickets.
-
-**Connect it** (on the computer that runs NetMon):
-
-1. In Jitbit, sign in with a technician account, open your profile and copy the **API token**.
-   A technician (or admin) token is needed to read every ticket and the users' Location / IP.
-   The token stops working when that account's password changes.
-2. Save the token, alone on one line, in a text file that only your Windows user can read,
-   for example `C:\Users\<you>\netmon\jitbit-token.txt`. Don't put it in `config.yaml`
-   (NetMon refuses to start if you do), don't commit it, and don't send it in chat or email.
-   In production you can instead add it to the secrets database as `jitbit_token`
-   (see docs/secrets.md).
-3. Add to `config.yaml` and restart NetMon:
-
-```yaml
-jitbit:
-  enabled: true
-  url: https://helpdesk.company.local/helpdesk     # your Jitbit address, without /api
-  token_file: C:\Users\<you>\netmon\jitbit-token.txt
-  # ca_bundle: C:\Users\<you>\netmon\company-root-ca.pem   # only if the certificate is not trusted
-  # network_categories: ["Network", "الشبكة"]
-  # locations:                                     # optional: Jitbit Location / department -> floor or switch
-  #   - { match: "Finance", floor: 3 }
-  #   - { match: "Reception", switch: OC-F0-SW1 }
-```
-
-If the helpdesk's HTTPS certificate is issued by your company CA (or rewritten by Fortinet),
-export that root CA as a .pem/.crt file and set `ca_bundle`. NetMon never turns certificate
-checking off. Plain `http://` is refused unless you set `allow_http: true`, because the token
-would travel unencrypted. Other settings (defaults): `poll_interval_seconds: 300`,
-`lookback_days: 14`, `max_requests_per_minute: 30` (Jitbit allows 90), `timeout_seconds: 15`,
-`max_details_per_poll: 40`, `fetch_user_info: true`, `correlate_before_minutes: 60`,
-`correlate_after_minutes: 30`, `recurring_days: 7`, `recurring_min_count: 3`,
-`spike: {window_minutes: 30, floor_threshold: 4, total_threshold: 8}`.
-
-Demo mode (`--demo`) shows synthetic tickets only: users of a floor open "no internet" tickets
-a few minutes after its uplink fails. A real configuration never shows synthetic tickets.
-
 ## 5. Run it as a service (Ubuntu/Debian server or VM)
 
 ```bash
@@ -308,33 +293,31 @@ so only expose port 8080 to the IT/management network.
 ```
 netmon/
   config.py      loads config.yaml (refuses any secret in it)
-  credentials.py runtime secrets: authPriv policy, mock (dev) + database (prod) providers
+  credentials.py runtime secrets: authPriv policy, mock (dev), database and windows (DPAPI) providers
+  desktop/       Windows app launcher: per-PC settings folder, first-start setup, opens the browser
   snmp.py        read-only SNMPv3 authPriv poller: IF-MIB, Cisco VLAN/trunk MIBs, CDP
   ping.py        ICMP availability (system ping command, no shell)
   ops.py         Problems (severity levels) and Latest data views
   verify.py      independent re-reading of every switch to check what NetMon shows
   syslog.py      parses %LINK-3-UPDOWN / %LINEPROTO-5-UPDOWN for instant alarms
   monitor.py     state, topology learning, alarm rules
-  servicedesk.py read-only Jitbit tickets: AR/EN classification, location, links to problems, spikes
   notify.py      email + Teams (Adaptive Card)
   db.py          SQLite: events, alarms, learned links
   simulator.py   demo building
   app.py         web server, REST API, WebSocket live updates
   static/        web interface: ui.css (design system), shell.js (sidebar, top bar, Ctrl K search),
                  command.css + app.js (command center), ops.* (Problems / Latest data / Verify),
-                 tickets.* (Service desk),
                  fonts/ (Geist, SIL OFL), vis-network bundled for offline use
 tests/           python -m pytest
 docs/            Cisco config guide, screenshots
 deploy/          hardened systemd service (database password via LoadCredential)
+packaging/windows/  PyInstaller recipe, Inno Setup installer, build.ps1 (CI: .github/workflows/windows-app.yml)
 ```
 
 REST API: `GET /api/state`, `GET /api/problems?status=active|all&hours=24&min_level=warning&device=`,
 `GET /api/latest?device=`, `GET /api/verify`, `POST /api/verify?device=` (admin), `GET /api/devices/{name}`, `POST /api/devices/{name}/poll`,
 `GET /api/events`, `GET /api/alarms?history=true`, `POST /api/alarms/{id}/ack`,
-`DELETE /api/links/{id}` (remove a link from the map after re-cabling), `POST /api/test-notify`,
-`GET /api/servicedesk/summary`, `GET /api/servicedesk/tickets?hours=24&network=1&open=true&floor=&q=&linked=true`,
-`GET /api/servicedesk/recurring?days=7`, `GET /api/servicedesk/alarm/{id}`, `POST /api/servicedesk/sync` (admin).
+`DELETE /api/links/{id}` (remove a link from the map after re-cabling), `POST /api/test-notify`.
 
 ## 7. Ideas for next versions
 
