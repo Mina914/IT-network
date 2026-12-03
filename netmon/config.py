@@ -189,6 +189,7 @@ class Config:
     dashboard_url: str = ""
     tls_cert: str = ""                   # HTTPS certificate (PEM)
     tls_key: str = ""                    # HTTPS private key (PEM), readable only by NetMon
+    config_dir: str = ""                 # folder of config.yaml: relative paths in it start here
 
 
 def _snmp_from(d: dict | None, base: SnmpV3 | None = None) -> SnmpV3:
@@ -201,7 +202,7 @@ def _snmp_from(d: dict | None, base: SnmpV3 | None = None) -> SnmpV3:
 
 
 def load_config(path: str | Path) -> Config:
-    raw = yaml.safe_load(Path(path).read_text()) or {}
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig")) or {}
     _reject_secrets(raw)
 
     cfg = Config()
@@ -213,6 +214,7 @@ def load_config(path: str | Path) -> Config:
     cfg.web_port = int(web.get("port", cfg.web_port))
     cfg.dashboard_url = web.get("dashboard_url", "")
     base = Path(path).resolve().parent
+    cfg.config_dir = str(base)
     for attr in ("tls_cert", "tls_key"):
         v = web.get(attr, "") or ""
         if v:
@@ -308,7 +310,7 @@ def load_config(path: str | Path) -> Config:
 
     defaults = _snmp_from(raw.get("snmp_defaults"))
     names = set()
-    for d in raw.get("devices", []):
+    for d in raw.get("devices") or []:
         if d["name"] in names:
             raise ValueError(f"duplicate device name: {d['name']}")
         names.add(d["name"])

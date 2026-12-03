@@ -12,3 +12,9 @@ home-secrets.db
 # never commit an API token
 *token*.txt
 jitbit-token*
+
+# Windows app build output and per-PC files
+build/
+dist/
+.venv-build/
+snmp-credentials.dat

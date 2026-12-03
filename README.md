@@ -52,6 +52,53 @@ python3 -m venv .venv
 Open <http://localhost:8080>. The demo simulates 2 core switches and 5 floors with 2 access
 switches each. Click **Simulate failure** in the top bar to see an incident, and the bell button to hear alarms.
 
+## 1a. Windows app for the team (installer)
+
+NetMon also comes as a normal Windows program, so teammates don't need Python or Git.
+
+**Get the installer.** Every push to `master` (and every pull request) builds it on GitHub:
+open the repository's **Actions** tab, pick the latest **Windows app** run, and download
+`NetMon-Windows-<version>` under *Artifacts* (a zip holding `NetMon-Setup-<version>.exe` and a
+portable version). Pushing a tag such as `v0.2.0` also publishes it as a GitHub release. To build
+it on your own PC instead: `powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1`
+(needs Python 3.11+, and Inno Setup 6 for the installer).
+
+**Install.** Run `NetMon-Setup-<version>.exe`. It installs for your Windows user only, so no
+administrator rights are needed. Windows SmartScreen may warn because the installer is not code-signed:
+choose *More info*, then *Run anyway*.
+
+**First start** (Start menu, **NetMon**): a setup window asks for three things.
+1. **Your switches.** `config.yaml` opens in Notepad. Remove the `#` in front of the
+   example lines under `devices:` and enter your switch names and IPs, then save and close Notepad.
+2. **SNMPv3 credentials** (the read-only user on the switches). They are encrypted with Windows
+   DPAPI, so only your Windows account on this PC can open them. They are never written in
+   plain text, never in `config.yaml`, and copying the file to another PC doesn't work.
+3. **Your dashboard login** (admin user).
+
+The browser then opens <http://localhost:8080>. Keep the black NetMon window open, because
+closing it stops NetMon. Starting NetMon again while it is running just opens the browser.
+
+Everything that belongs to one PC lives in **`%LOCALAPPDATA%\NetMon`**: `config.yaml`,
+`snmp-credentials.dat` and `netmon.db` (history, alarms, users). Upgrading or uninstalling
+keeps this folder. The installer contains no IPs, credentials or personal paths, so you can share it freely.
+
+| Start menu item | What it does |
+|---|---|
+| NetMon | Starts monitoring and opens the dashboard |
+| NetMon demo | Simulated building, no switches needed |
+| NetMon setup | Runs the first-start setup again |
+| NetMon settings (config.yaml) | Opens your settings in Notepad (restart NetMon after saving) |
+| NetMon SNMP credentials | Saves new SNMPv3 credentials (`NetMon.exe snmp-credentials list` / `remove`; `--device NAME` for one switch) |
+| NetMon settings folder | Opens `%LOCALAPPDATA%\NetMon` |
+
+Other commands work the same as `python -m netmon`, for example `NetMon.exe user add sara --role viewer`.
+The installer can also start NetMon when you sign in to Windows.
+
+By default, the dashboard is only reachable from the same PC (`web.host: 127.0.0.1`) and syslog is off,
+because switches send syslog to one address. Turn on `syslog.enabled` only on the PC that receives
+it. To use the company secrets database instead of the local credentials, set
+`secrets.provider: database` as in section 2b.
+
 ## 2. Development (mock credentials only)
 
 `config.dev.yaml` uses the built-in **mock** SNMPv3 credentials and a local test agent on
@@ -246,7 +293,8 @@ so only expose port 8080 to the IT/management network.
 ```
 netmon/
   config.py      loads config.yaml (refuses any secret in it)
-  credentials.py runtime secrets: authPriv policy, mock (dev) + database (prod) providers
+  credentials.py runtime secrets: authPriv policy, mock (dev), database and windows (DPAPI) providers
+  desktop/       Windows app launcher: per-PC settings folder, first-start setup, opens the browser
   snmp.py        read-only SNMPv3 authPriv poller: IF-MIB, Cisco VLAN/trunk MIBs, CDP
   ping.py        ICMP availability (system ping command, no shell)
   ops.py         Problems (severity levels) and Latest data views
@@ -263,6 +311,7 @@ netmon/
 tests/           python -m pytest
 docs/            Cisco config guide, screenshots
 deploy/          hardened systemd service (database password via LoadCredential)
+packaging/windows/  PyInstaller recipe, Inno Setup installer, build.ps1 (CI: .github/workflows/windows-app.yml)
 ```
 
 REST API: `GET /api/state`, `GET /api/problems?status=active|all&hours=24&min_level=warning&device=`,

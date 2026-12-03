@@ -9,7 +9,8 @@ NetMon follows these rules:
 | **Read-only** SNMP | Only GET and GETBULK are used. `set_cmd` is never imported (a test checks this). On the switches the SNMP view is read-only (see `cisco-switch-config.md`). |
 | No secrets in config or repository | `config.py` refuses `auth_key`, `priv_key`, `password`, `webhook_url`, `token`, `${ENV}` and similar. |
 | Secrets loaded **only at runtime** from the approved store | `DatabaseProvider` reads them at start-up from the secrets database on the internal production server and keeps them **in memory only** (nothing is written to disk). |
-| Production never uses mock values | With `environment: production`, only `provider: database` is accepted. |
+| Production never uses mock values | With `environment: production`, only `provider: database` or `provider: windows` (the desktop app) is accepted. |
+| Desktop app keys stay on one PC | `provider: windows` keeps the SNMPv3 keys in `%LOCALAPPDATA%\NetMon\snmp-credentials.dat`, encrypted with Windows DPAPI for the Windows user who saved them. They are typed in with a hidden prompt (`NetMon.exe snmp-credentials`), never stored in plain text, and can't be opened on another PC or by another user. |
 | Secrets never logged or shown | Values are wrapped in `Secret`, which prints as `***`. Database errors are scrubbed. `httpx` URL logging is turned off. Core dumps are disabled in the service. |
 | Fail closed | If any switch has no valid authPriv credential, NetMon does not start. The error names the switch, never the key. |
 | No monitoring data to external services | Email and Teams are off. Enabling them requires `alerts.security_exception`. The dashboard loads no external scripts or fonts (vis-network is bundled). |
