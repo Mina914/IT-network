@@ -143,7 +143,7 @@ def _read_password_file(name_or_path: str) -> Secret:
     # always reported as 0o666, so the file's NTFS ACL is the control there.
     if os.name != "nt" and st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise SecretsError(f"database password file {p} is readable by group/others; chmod 600 it")
-    value = p.read_text().strip()
+    value = p.read_text(encoding="utf-8-sig").strip()
     if not value:
         raise SecretsError(f"database password file {p} is empty")
     return Secret(value)

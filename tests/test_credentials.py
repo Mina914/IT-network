@@ -60,7 +60,7 @@ def test_policy_rejects_short_keys_without_showing_them():
 
 # ---------------------------------------------------------------- read-only SNMP
 def test_snmp_module_is_read_only():
-    src = (Path(__file__).parent.parent / "netmon" / "snmp.py").read_text()
+    src = (Path(__file__).parent.parent / "netmon" / "snmp.py").read_text(encoding="utf-8")
     names = {n.id for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Name)}
     names |= {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ImportFrom) for a in n.names}
     assert not {"set_cmd", "setCmd", "usmNoAuthProtocol", "usmNoPrivProtocol", "CommunityData"} & names
