@@ -282,6 +282,27 @@ Severity: switch down = Disaster; uplink / important port down, critical tempera
 PSU = High; SNMP-only outage, packet loss, environment warnings = Average; CPU, memory,
 utilisation, errors, PoE, slow ping = Warning.
 
+## 4a. VLAN and static IP reference (/vlans)
+
+The **VLANs** page lists every VLAN (ID, department, network, mask, usable hosts, first usable,
+gateway, broadcast) and the devices with a fixed IP. Mask, hosts, first/last and broadcast are
+worked out from the network address. Admins add, edit (click a row) and delete; viewers only read.
+The lists live in NetMon's database.
+
+Rows that look wrong are kept as typed and flagged: no network address (the subnet that the
+gateway and mask point at is shown with a `?` as a hint only), a network without `/prefix`
+(prefix taken from the mask), a mask that does not match, a gateway outside the subnet, a VLAN ID
+listed twice, overlapping subnets, a static IP outside every VLAN.
+
+The company VLAN list is **not** part of the code or the installer. Load it with **Import CSV**,
+or put `vlans.csv` / `static-ips.csv` next to `config.yaml`: they are loaded once, on the first
+start with an empty list. Both names are in `.gitignore`. Columns:
+
+    vlan_id,name,cidr,mask,gateway,mark,notes      (mark: green | red | amber | blue)
+    ip,device,notes
+
+**Export CSV** gives the current list back (opens in Excel).
+
 ## 5. Run it as a service (Ubuntu/Debian server or VM)
 
 ```bash

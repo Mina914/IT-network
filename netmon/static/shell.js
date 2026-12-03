@@ -63,6 +63,7 @@
       { key: "problems", label: "Problems", href: "/problems", icon: "alert", hint: "Every problem with severity and history" },
       { key: "latest", label: "Latest data", href: "/latest", icon: "activity", hint: "Last value of every monitored item" },
       { key: "maintenance", label: "Maintenance", href: "/maintenance", icon: "wrench", hint: "Silence alarms during planned work" },
+      { key: "vlans", label: "VLANs", href: "/vlans", icon: "layers", hint: "VLAN and static IP reference list" },
     ] },
     { group: "Investigate", items: [
       { key: "finder", label: "Find device", href: "/#finder", icon: "search", hint: "IP, MAC, room or description" },
