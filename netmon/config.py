@@ -6,6 +6,7 @@ secret-looking key in this file makes NetMon refuse to start.
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -150,41 +151,6 @@ class BrandingCfg:
     logo: str = ""                           # path to a .png/.jpg/.svg file
 
 
-@dataclass
-class SpikeCfg:
-    """Alarm when many network tickets arrive in a short time."""
-    window_minutes: int = 30
-    floor_threshold: int = 4                 # network tickets from ONE floor within the window
-    total_threshold: int = 8                 # network tickets from anywhere within the window
-
-
-@dataclass
-class JitbitCfg:
-    """Read-only Jitbit Helpdesk integration (GET requests only).
-
-    The API token is NOT here: it comes from the secret 'jitbit_token' in the secrets
-    database, or from token_file (a file only your Windows/Linux user can read)."""
-    enabled: bool = False
-    url: str = ""                            # e.g. https://helpdesk.company.local/helpdesk (without /api)
-    token_file: str = ""                     # path to a text file holding the API token
-    ca_bundle: str = ""                      # PEM file with your company / Fortinet root CA
-    allow_http: bool = False                 # plain http sends the token unencrypted: off by default
-    poll_interval_seconds: int = 300
-    lookback_days: int = 14                  # first sync: tickets updated in the last N days
-    timeout_seconds: float = 15
-    max_requests_per_minute: int = 30        # Jitbit allows 90; stay well below
-    max_details_per_poll: int = 40           # ticket bodies read per poll (the rest next poll)
-    fetch_user_info: bool = True             # submitter Location / IP / PC name (needs a technician token)
-    network_categories: list = field(default_factory=list)   # Jitbit categories that are always "network"
-    locations: list = field(default_factory=list)            # [{match: "Finance", floor: 3, switch: "F3-SW1"}]
-    correlate_before_minutes: int = 60       # an alarm that cleared up to this long before the ticket still counts
-    correlate_after_minutes: int = 30        # an alarm raised up to this long after the ticket still counts
-    recurring_days: int = 7
-    recurring_min_count: int = 3
-    spike: SpikeCfg = field(default_factory=SpikeCfg)
-    token: object = field(default=None, repr=False)          # credentials.Secret, set at runtime only
-
-
 def _dc(cls, d: dict | None, name: str):
     obj = cls()
     for k, v in (d or {}).items():
@@ -218,7 +184,6 @@ class Config:
     verify: VerifyCfg = field(default_factory=VerifyCfg)
     patch_panels_csv: str = ""
     branding: BrandingCfg = field(default_factory=BrandingCfg)
-    jitbit: JitbitCfg = field(default_factory=JitbitCfg)
     alerts: AlertsCfg = field(default_factory=AlertsCfg)
     devices: list[Device] = field(default_factory=list)
     dashboard_url: str = ""
@@ -233,52 +198,6 @@ def _snmp_from(d: dict | None, base: SnmpV3 | None = None) -> SnmpV3:
             raise ValueError(f"unknown snmp setting: {k} (credentials belong in the secrets database)")
         setattr(s, k, v)
     return s
-
-
-def load_jitbit(d: dict | None, base: Path) -> JitbitCfg:
-    from urllib.parse import urlparse
-    d = dict(d or {})
-    spike = d.pop("spike", None)
-    j = _dc(JitbitCfg, d, "jitbit")
-    j.spike = _dc(SpikeCfg, spike, "jitbit.spike")
-    for attr in ("token_file", "ca_bundle"):
-        v = str(getattr(j, attr) or "")
-        if v:
-            fp = Path(v).expanduser()
-            fp = fp if fp.is_absolute() else base / fp
-            setattr(j, attr, str(fp))
-    if not isinstance(j.network_categories, list) or not isinstance(j.locations, list):
-        raise ValueError("jitbit.network_categories and jitbit.locations must be lists")
-    for i, loc in enumerate(j.locations):
-        if not isinstance(loc, dict) or not str(loc.get("match", "")).strip() \
-                or set(loc) - {"match", "floor", "switch"}:
-            raise ValueError(f"jitbit.locations[{i}] needs 'match' and optionally 'floor' / 'switch'")
-    if not j.enabled:
-        return j
-    u = urlparse(str(j.url or ""))
-    if u.scheme not in ("https", "http") or not u.hostname:
-        raise ValueError("jitbit.url must look like https://helpdesk.company.local/helpdesk")
-    if u.username or u.password or u.query:
-        raise ValueError("jitbit.url must not contain a user name, password or ?query")
-    if u.scheme == "http" and not j.allow_http:
-        raise ValueError("jitbit.url uses http: the API token would travel unencrypted. Use https "
-                         "(set jitbit.ca_bundle for your company CA), or set jitbit.allow_http: true")
-    j.url = str(j.url).rstrip("/")
-    if j.url.lower().endswith("/api"):
-        j.url = j.url[:-4]
-    if j.ca_bundle and not Path(j.ca_bundle).is_file():
-        raise ValueError(f"jitbit.ca_bundle: {j.ca_bundle} not found (a .pem / .crt file with your company root CA)")
-    if int(j.poll_interval_seconds) < 60:
-        raise ValueError("jitbit.poll_interval_seconds must be at least 60")
-    if not 1 <= int(j.max_requests_per_minute) <= 80:
-        raise ValueError("jitbit.max_requests_per_minute must be between 1 and 80 (Jitbit's limit is 90)")
-    if not 1 <= float(j.timeout_seconds) <= 120:
-        raise ValueError("jitbit.timeout_seconds must be between 1 and 120")
-    if not 1 <= int(j.lookback_days) <= 90:
-        raise ValueError("jitbit.lookback_days must be between 1 and 90")
-    if int(j.spike.floor_threshold) < 2 or int(j.spike.total_threshold) < 2 or int(j.spike.window_minutes) < 5:
-        raise ValueError("jitbit.spike: thresholds at least 2, window_minutes at least 5")
-    return j
 
 
 def load_config(path: str | Path) -> Config:
@@ -334,7 +253,10 @@ def load_config(path: str | Path) -> Config:
         if lp.suffix.lower() not in (".png", ".jpg", ".jpeg", ".svg") or not lp.is_file():
             raise ValueError(f"branding.logo: {lp} must be an existing .png, .jpg or .svg file")
         b.logo = str(lp)
-    cfg.jitbit = load_jitbit(raw.get("jitbit"), Path(path).resolve().parent)
+    if raw.get("jitbit"):
+        # the Jitbit service desk was removed; an old config section is ignored, not an error
+        logging.getLogger("netmon.config").warning(
+            "config.yaml still has a 'jitbit:' section; the service desk was removed from NetMon, so it is ignored")
     if cfg.environment == "production" and not cfg.auth.enabled:
         raise ValueError("auth.enabled must be true in production")
     if cfg.tls_cert:

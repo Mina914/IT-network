@@ -12,7 +12,6 @@ NetMon follows these rules:
 | Production never uses mock values | With `environment: production`, only `provider: database` is accepted. |
 | Secrets never logged or shown | Values are wrapped in `Secret`, which prints as `***`. Database errors are scrubbed. `httpx` URL logging is turned off. Core dumps are disabled in the service. |
 | Fail closed | If any switch has no valid authPriv credential, NetMon does not start. The error names the switch, never the key. |
-| Jitbit is read-only | `servicedesk.JitbitClient` has GET calls only (a test checks this). The token comes from the secrets database (`jitbit_token`) or `jitbit.token_file`, never config.yaml. TLS is always verified (`jitbit.ca_bundle` adds a company CA), redirects are not followed, requests are rate limited. |
 | No monitoring data to external services | Email and Teams are off. Enabling them requires `alerts.security_exception`. The dashboard loads no external scripts or fonts (vis-network is bundled). |
 
 ## Development
@@ -53,8 +52,8 @@ CREATE TABLE netmon_snmp_credentials (
     PRIMARY KEY (device_name)
 );
 
--- Optional, only needed if email/Teams are enabled under a security exception, or for Jitbit.
--- Names used: smtp_password, teams_webhook, jitbit_token
+-- Optional, only needed if email/Teams are enabled under a security exception.
+-- Names used: smtp_password, teams_webhook
 CREATE TABLE netmon_secrets (
     name  VARCHAR(64)  PRIMARY KEY,
     value VARCHAR(2048) NOT NULL

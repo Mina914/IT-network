@@ -11,8 +11,7 @@ from netmon.config import AuthCfg, Config, Device
 
 PW = "correct-horse-battery"
 PAGES = {"/": "index.html", "/login": "login.html", "/problems": "problems.html", "/latest": "latest.html",
-         "/verify": "verify.html", "/report": "report.html", "/m": "mobile.html",
-         "/tickets": "tickets.html"}
+         "/verify": "verify.html", "/report": "report.html", "/m": "mobile.html"}
 
 
 @pytest.fixture
@@ -70,5 +69,5 @@ def test_login_page_and_fonts_work_before_signing_in(client):
 
 def test_shell_lists_every_page():
     shell = (STATIC / "shell.js").read_text()
-    for path in ("/problems", "/latest", "/verify", "/report", "/m", "/tickets", "/#finder", "/#health", "/#compliance"):
+    for path in ("/problems", "/latest", "/verify", "/report", "/m", "/#finder", "/#health", "/#compliance"):
         assert f'"{path}"' in shell, path
