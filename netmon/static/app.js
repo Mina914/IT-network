@@ -17,6 +17,8 @@
     selPort: null,
     portFilter: "all",
     chartRange: "day",
+    vlans: new Map(),         // VLAN ID -> {name, network, gateway} from the VLAN reference list
+    vlanFilter: null,         // switch view: show only the ports in this VLAN
   };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -34,6 +36,24 @@
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     return r.json();
   }
+
+  // ------------------------------------------------------------------ VLAN names (reference list on /vlans)
+  async function loadVlanNames() {
+    try {
+      const d = await api("/api/vlans");
+      const m = new Map();
+      for (const v of d.vlans) {
+        const cur = m.get(v.vlan_id);
+        if (cur) { if (v.name && !cur.name.split(" / ").includes(v.name)) cur.name = cur.name ? `${cur.name} / ${v.name}` : v.name; cur.network = cur.network || v.network; cur.gateway = cur.gateway || v.gateway; }
+        else m.set(v.vlan_id, { name: v.name || "", network: v.network || v.cidr || "", gateway: v.gateway || "" });
+      }
+      S.vlans = m;
+      if (S.openDev) renderDrawer();
+    } catch { /* list not available: numbers only */ }
+  }
+  const vlanName = (id) => (id != null && S.vlans.has(+id) ? S.vlans.get(+id).name : "");
+  // "1010 call center" (HTML)
+  const vlanHtml = (id) => (id == null ? "—" : `${esc(id)}${vlanName(id) ? ` <span class="vname">${esc(vlanName(id))}</span>` : ""}`);
 
   // ------------------------------------------------------------------ formatters
   const fmtBps = (b) => {
@@ -604,6 +624,7 @@
     if (!name.startsWith("panel:") && !S.devices.has(name)) return;
     S.openDev = name;
     S.selPort = port;
+    S.vlanFilter = null;
     $("pFilter").value = "";
     $("drawer").hidden = false;
     $("chartBox").hidden = true;
@@ -677,6 +698,8 @@
       d.last_error ? chip("Error", d.last_error, "err wide") : "",
     ].join("");
 
+    renderSwitchVlans(d);
+
     const groups = new Map();
     for (const p of d.ports.filter(physical)) {
       const m = p.name.match(/^(.*?)(\d+)$/);
@@ -695,7 +718,8 @@
       <th>Patch / location</th><th>Neighbor (CDP)</th><th>Last change</th></tr>`;
     const q = $("pFilter").value.trim().toLowerCase();
     const rows = d.ports.filter((p) => {
-      if (q && !`${p.name} ${p.descr} ${p.alias} ${p.vlan ?? ""} ${p.neighbor ? p.neighbor.device : ""} ${patchText(p)}`.toLowerCase().includes(q)) return false;
+      if (S.vlanFilter != null && (p.trunk || p.vlan !== S.vlanFilter)) return false;
+      if (q && !`${p.name} ${p.descr} ${p.alias} ${p.vlan ?? ""} ${vlanName(p.vlan)} ${p.neighbor ? p.neighbor.device : ""} ${patchText(p)}`.toLowerCase().includes(q)) return false;
       const c = portClass(d, p, akeys);
       switch (S.portFilter) {
         case "up": return c === "up";
@@ -714,7 +738,7 @@
         <td class="mono nowrap"><b>${esc(p.name)}</b>${lp.has(`${d.name}|${p.name}`) ? `<span class="tag accent">UPLINK</span>` : ""}</td>
         <td class="desc">${p.alias ? esc(p.alias) : `<span class="muted">—</span>`}</td>
         <td><span class="pill ${c}">${pill}</span></td>
-        <td class="mono">${p.trunk ? "trunk" : p.vlan ?? "—"}</td>
+        <td class="mono vcell">${p.trunk ? "trunk" : vlanHtml(p.vlan)}</td>
         <td class="mono">${p.oper === "up" ? fmtSpeed(p.speed) : "—"}</td>
         <td class="num">${p.oper === "up" ? fmtBps(p.in_bps) : "—"}</td>
         <td class="num">${p.oper === "up" ? fmtBps(p.out_bps) : "—"}</td>
@@ -733,6 +757,36 @@
     }
   }
 
+  // VLANs used on this switch's access ports, with the department / subnet from the VLAN list
+  function renderSwitchVlans(d) {
+    const by = new Map();
+    let trunks = 0;
+    for (const p of d.ports.filter(physical)) {
+      if (p.trunk) { trunks++; continue; }
+      if (p.vlan == null) continue;
+      const e = by.get(p.vlan) || { total: 0, up: 0 };
+      e.total++; if (p.oper === "up") e.up++;
+      by.set(p.vlan, e);
+    }
+    const ids = [...by.keys()].sort((a, b) => a - b);
+    if (S.vlanFilter != null && !by.has(S.vlanFilter)) S.vlanFilter = null;
+    $("dVlans").hidden = !ids.length;
+    $("dVlans").innerHTML = ids.length ? `<div class="dv-head"><span>VLANs on this switch</span>
+        <span class="muted">${ids.length} VLAN${ids.length > 1 ? "s" : ""} on access ports${trunks ? ` · ${trunks} trunk port${trunks > 1 ? "s" : ""} carry the rest` : ""} · click one to show its ports</span></div>
+      <div class="dv-list">${ids.map((id) => {
+        const ref = S.vlans.get(id), e = by.get(id);
+        return `<button class="dv ${S.vlanFilter === id ? "on" : ""} ${ref ? "" : "unknown"}" data-vlan="${id}" title="${ref ? esc([ref.name, ref.network, ref.gateway && "gateway " + ref.gateway].filter(Boolean).join(" · ")) : "Not in the VLAN list (VLANs page)"}">
+          <b>${id}</b><span class="dv-name">${ref ? esc(ref.name || "—") : "Not in VLAN list"}</span>
+          <span class="dv-meta">${ref && ref.network ? esc(ref.network) + " · " : ""}${e.up}/${e.total} up</span></button>`;
+      }).join("")}</div>` : "";
+  }
+  $("dVlans").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-vlan]"); if (!b) return;
+    const id = +b.dataset.vlan;
+    S.vlanFilter = S.vlanFilter === id ? null : id;
+    if (S.selPort) backToPorts(); else renderDrawer();
+  });
+
   function renderPortView(d, p, akeys) {
     const c = portClass(d, p, akeys);
     const pill = { up: "Up", down: p.never_used ? "Down (never used)" : "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
@@ -750,7 +804,7 @@
       f("Admin / Oper", `${esc(p.admin)} / ${esc(p.oper)}`),
       f("Last change", p.last_change ? `${fmtTime(p.last_change)} (${ago(p.last_change)})` : "—"),
       f("Interface", esc(p.descr || p.name)),
-      f("VLAN", p.trunk ? "trunk" : p.vlan ?? "—"),
+      f("VLAN", p.trunk ? "trunk" : vlanHtml(p.vlan)),
       f("Speed", up ? fmtSpeed(p.speed) : "—"),
       f("In / Out", up ? `${fmtBps(p.in_bps)} / ${fmtBps(p.out_bps)}` : "—"),
       f("Utilisation", p.util != null ? `${p.util.toFixed(p.util < 10 ? 1 : 0)}%` : "—", p.util != null && p.util >= (S.thresholds.utilization_percent || 80) ? "err" : ""),
@@ -778,7 +832,7 @@
     if (S.selPort !== port) return;
     $("pvEvents").innerHTML = `<h3>Devices on ${esc(port)} (${macs.length})</h3>` + (macs.length
       ? `<table class="data"><thead><tr><th>MAC</th><th>IP</th><th>VLAN</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>${macs.map((m) =>
-          `<tr><td class="mono">${esc(m.mac)}</td><td class="mono">${esc(m.ip || "—")}</td><td class="mono">${m.vlan ?? "—"}</td><td class="muted">${m.first_seen ? fmtTime(m.first_seen) : "—"}</td><td class="muted">${m.last_seen ? ago(m.last_seen) : "—"}</td></tr>`).join("")}</tbody></table>`
+          `<tr><td class="mono">${esc(m.mac)}</td><td class="mono">${esc(m.ip || "—")}</td><td class="mono vcell">${vlanHtml(m.vlan)}</td><td class="muted">${m.first_seen ? fmtTime(m.first_seen) : "—"}</td><td class="muted">${m.last_seen ? ago(m.last_seen) : "—"}</td></tr>`).join("")}</tbody></table>`
       : `<div class="empty">No MAC address learned on this port${d.ports.find((x) => x.name === port && (x.trunk || x.neighbor)) ? " (uplinks and trunks are not counted: devices are shown on the access port they are plugged into)" : ""}.</div>`)
       + `<h3>History of ${esc(port)}</h3>` + (ev.length
       ? `<table class="data"><tbody>${ev.map((e) => `<tr><td class="muted nowrap">${fmtTime(e.ts)}</td><td><span class="pill ${e.severity === "critical" ? "alarm" : e.severity === "warning" ? "warnp" : "up"}">${esc(e.severity)}</span></td><td>${esc(e.message)}</td></tr>`).join("")}</tbody></table>`
@@ -961,7 +1015,7 @@
   // finder
   const macRow = (r) => `<tr data-dev="${esc(r.device)}" data-port="${esc(r.port)}">
       <td class="mono">${r.mac ? esc(r.mac) : `<span class="muted">no device</span>`}</td><td class="mono">${esc(r.ip || "—")}</td>
-      <td><b>${esc(r.device)}</b></td><td class="mono">${esc(r.port)}</td><td class="mono">${r.vlan ?? "—"}</td>
+      <td><b>${esc(r.device)}</b></td><td class="mono">${esc(r.port)}</td><td class="mono vcell">${vlanHtml(r.vlan)}</td>
       <td>${esc(r.description || "—")}</td>
       <td>${r.patch ? `${esc(r.patch.panel)}/${r.patch.panel_port} <span class="muted">${esc(r.patch.location || "")}</span>` : "—"}</td>
       <td><span class="pill ${r.port_status === "up" ? "up" : "down"}">${esc(r.port_status === "up" ? "Up" : r.port_status === "down" ? "Down" : r.port_status)}</span></td>
@@ -1135,4 +1189,6 @@
   api("/api/me").then((me) => { S.me = me; applyRole(); }).catch(() => {});
   connect();
   route();
+  loadVlanNames();
+  setInterval(loadVlanNames, 120000);
 })();
