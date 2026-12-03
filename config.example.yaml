@@ -88,6 +88,19 @@ thresholds:
   utilization_clear_percent: 70
   errors_per_poll: 50          # new errors between two polls (cable / SFP problems)
   poe_budget_percent: 90
+  discards_per_poll: 1000      # dropped packets between two polls on an uplink/core port (congestion)
+  broadcast_pps: 2000          # broadcast packets/s on ANY port = storm, probably a loop (alarm)
+  stp_changes_per_poll: 10     # spanning tree topology changes between two polls (loop / flapping link)
+  sfp_rx_low_dbm: -20          # SFP receive light warning when the switch gives no limit of its own
+  baseline_factor: 3           # uplink traffic 3x above (or far below) what is usual for that hour
+
+# Availability report saved as an HTML file on a schedule (open it, or print it to PDF)
+reports:
+  schedule: weekly             # daily | weekly | monthly | off
+  folder: reports              # next to config.yaml
+  hour: 7                      # written at 07:00
+  weekday: 6                   # weekly: 0 = Monday ... 6 = Sunday
+  keep: 52
 
 # "Where is this device?": MAC + ARP tables, new-device and moved-device events
 inventory:

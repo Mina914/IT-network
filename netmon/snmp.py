@@ -11,6 +11,7 @@ Security:
 from __future__ import annotations
 
 import logging
+import re
 
 from pysnmp.hlapi.v3arch.asyncio import (
     ContextData, ObjectIdentity, ObjectType, SnmpEngine, UdpTransportTarget, UsmUserData,
@@ -20,8 +21,6 @@ from pysnmp.hlapi.v3arch.asyncio import (
     usmHMAC256SHA384AuthProtocol, usmHMAC384SHA512AuthProtocol, usmHMACMD5AuthProtocol,
     usmHMACSHAAuthProtocol,
 )
-
-import re
 
 from .config import Device
 from .inventory import mac_from_bytes
@@ -61,7 +60,41 @@ COLUMNS = {
     "crc":        "1.3.6.1.2.1.10.7.2.1.3",           # EtherLike-MIB dot3StatsFCSErrors (CRC)
     "vlan":       "1.3.6.1.4.1.9.9.68.1.2.2.1.2",     # vmVlan
     "trunk":      "1.3.6.1.4.1.9.9.46.1.6.1.1.14",    # vlanTrunkPortDynamicStatus
+    "in_discards":  "1.3.6.1.2.1.2.2.1.13",           # ifInDiscards (congestion / buffer drops)
+    "out_discards": "1.3.6.1.2.1.2.2.1.19",           # ifOutDiscards
+    "in_bcast":   "1.3.6.1.2.1.31.1.1.1.9",           # ifHCInBroadcastPkts (broadcast storm / loop)
+    "duplex":     "1.3.6.1.2.1.10.7.2.1.19",          # dot3StatsDuplexStatus: 1 unknown, 2 half, 3 full
 }
+# counters a port may not have; a missing one is "not read" (None), never 0
+OPTIONAL_COUNTERS = ("in_discards", "out_discards", "in_bcast")
+DUPLEX = {2: "half", 3: "full"}
+
+# Spanning tree (BRIDGE-MIB, default context = VLAN 1 / the CST instance)
+STP_CHANGES = "1.3.6.1.2.1.17.2.4.0"                  # dot1dStpTopChanges
+STP_SINCE = "1.3.6.1.2.1.17.2.3.0"                    # dot1dStpTimeSinceTopologyChange (ticks)
+# CISCO-CONFIG-MAN-MIB: sysUpTime (ticks) of the last running-config change / save
+CFG_RUNNING_CHANGED = "1.3.6.1.4.1.9.9.43.1.1.1.0"   # ccmHistoryRunningLastChanged
+CFG_RUNNING_SAVED = "1.3.6.1.4.1.9.9.43.1.1.2.0"     # ccmHistoryRunningLastSaved
+CFG_STARTUP_CHANGED = "1.3.6.1.4.1.9.9.43.1.1.3.0"   # ccmHistoryStartupLastChanged
+# CISCO-ERR-DISABLE-MIB cErrDisableIfStatusCause, index ifIndex.vlan (0 = whole port)
+ERRDISABLE = "1.3.6.1.4.1.9.9.548.1.3.1.1.2"
+ERRDISABLE_CAUSE = {
+    1: "udld", 2: "bpduguard", 3: "channel misconfig", 4: "pagp flap", 5: "dtp flap", 6: "link flap",
+    7: "l2pt guard", 8: "dot1x security violation", 9: "port security violation", 10: "gbic invalid",
+    11: "dhcp rate limit", 12: "unicast flood", 13: "vmps", 14: "storm control", 15: "inline power",
+    16: "arp inspection", 17: "loopback", 18: "packet buffer", 19: "mac limit",
+}
+# Transceiver light levels: CISCO-ENTITY-SENSOR-MIB values + ENTITY-MIB names
+SENSOR = {
+    "type":      "1.3.6.1.4.1.9.9.91.1.1.1.1.1",       # entSensorType, 14 = dBm
+    "precision": "1.3.6.1.4.1.9.9.91.1.1.1.1.3",
+    "value":     "1.3.6.1.4.1.9.9.91.1.1.1.1.4",
+    "name":      "1.3.6.1.2.1.47.1.1.1.1.7",           # entPhysicalName "Te1/1/1 Receive Power Sensor"
+    "thr_rel":   "1.3.6.1.4.1.9.9.91.1.2.1.1.3",       # entSensorThresholdRelation 1 lt, 2 le, 3 gt, 4 ge
+    "thr_val":   "1.3.6.1.4.1.9.9.91.1.2.1.1.4",       # entSensorThresholdValue
+}
+SENSOR_DBM = 14
+_OPTIC_NAME = re.compile(r"^(?P<ifname>[A-Za-z\-]+[0-9/.:]+)\s+.*?(?P<dir>receive|rx|transmit|tx)\b", re.I)
 CDP = {
     "device":   "1.3.6.1.4.1.9.9.23.1.2.1.1.6",
     "port":     "1.3.6.1.4.1.9.9.23.1.2.1.1.7",
@@ -239,6 +272,11 @@ class SnmpBackend:
                 "platform": _text(cdp["platform"][idx]) if idx in cdp["platform"] else "",
             }
 
+        errdis: dict[int, str] = {}
+        for idx, cause in (await self._walk(dev, target, ERRDISABLE)).items():
+            if idx:
+                errdis.setdefault(idx[0], ERRDISABLE_CAUSE.get(int(cause), f"cause {int(cause)}"))
+
         ports = []
         for idx, t in cols["type"].items():
             if int(t) not in IF_TYPES:
@@ -266,6 +304,11 @@ class SnmpBackend:
                 crc=g("crc", 0),
                 in_octets=g("in_octets", 0),
                 out_octets=g("out_octets", 0),
+                in_discards=g("in_discards"),
+                out_discards=g("out_discards"),
+                in_bcast=g("in_bcast"),
+                duplex=DUPLEX.get(g("duplex", 0)),
+                errdisable=errdis.get(i),
                 # a counter the switch did not return is NOT zero: the monitor keeps the last
                 # value and computes no rate/errors from it (no phantom traffic spikes)
                 missing=tuple(c for c in ("in_octets", "out_octets", "in_errors", "out_errors")
@@ -273,6 +316,9 @@ class SnmpBackend:
                 neighbor=neighbors.get(i),
             ))
         contact, location, ntp = await self._get_optional(dev, target, SYS_CONTACT, SYS_LOCATION, NTP_STATUS)
+        stp_tc, stp_since = await self._get_optional(dev, target, STP_CHANGES, STP_SINCE)
+        run_chg, run_saved, start_chg = await self._get_optional(
+            dev, target, CFG_RUNNING_CHANGED, CFG_RUNNING_SAVED, CFG_STARTUP_CHANGED)
         return {
             "sysname": _text(sysname),
             "sysdescr": _text(sysdescr).splitlines()[0][:200],
@@ -283,7 +329,48 @@ class SnmpBackend:
             "info": {"contact": _text(contact) if contact is not None else "",
                      "location": _text(location) if location is not None else "",
                      "ntp": int(ntp) if ntp is not None else None},
+            "stp": ({"changes": int(stp_tc), "since_s": int(stp_since) // 100 if stp_since is not None else None}
+                    if stp_tc is not None else None),
+            # seconds of switch uptime at the last change / save (0 = not since boot)
+            "config": ({"running_changed": int(run_chg) // 100,
+                        "running_saved": int(run_saved) // 100 if run_saved is not None else None,
+                        "startup_changed": int(start_chg) // 100 if start_chg is not None else None}
+                       if run_chg is not None else None),
+            "optics": await self._optics(dev, target),
         }
+
+    async def _optics(self, dev, target) -> dict:
+        """Receive/transmit light level (dBm) of every SFP that reports it, by interface name,
+        with the switch's own low-alarm threshold for the receive level when it has one."""
+        try:
+            types = await self._walk(dev, target, SENSOR["type"])
+            dbm = {idx for idx, t in types.items() if int(t) == SENSOR_DBM}
+            if not dbm:
+                return {}
+            prec = await self._walk(dev, target, SENSOR["precision"])
+            vals = await self._walk(dev, target, SENSOR["value"])
+            names = await self._walk(dev, target, SENSOR["name"])
+            rel = await self._walk(dev, target, SENSOR["thr_rel"])
+            thr = await self._walk(dev, target, SENSOR["thr_val"])
+        except SnmpError as e:
+            log.info("%s: transceiver sensors not readable: %s", dev.name, e)
+            return {}
+        out: dict[str, dict] = {}
+        for idx in dbm:
+            m = _OPTIC_NAME.match(_text(names.get(idx, b"")) if idx in names else "")
+            if not m or idx not in vals:
+                continue
+            scale = 10 ** int(prec.get(idx, 0) or 0)
+            o = out.setdefault(short_ifname(m.group("ifname")), {})
+            key = "rx" if m.group("dir").lower() in ("receive", "rx") else "tx"
+            o[key] = round(int(vals[idx]) / scale, 2)
+            if key == "rx":
+                # thresholds are indexed <sensor>.<n>; "less than" ones are the low limits
+                lows = [int(v) / scale for t, v in thr.items()
+                        if t[:-1] == idx and int(rel.get(t, 0)) in (1, 2)]
+                if lows:
+                    o["rx_low"] = round(max(lows), 2)        # the first (warning) limit reached
+        return out
 
     async def _complete_status(self, dev, target, cols: dict):
         """Make sure every port has BOTH ifAdminStatus and ifOperStatus.

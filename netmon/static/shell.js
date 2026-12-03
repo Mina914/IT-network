@@ -34,6 +34,7 @@
     topo: '<rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/>',
     server: '<rect x="2" y="4" width="20" height="7" rx="1.5"/><rect x="2" y="13" width="20" height="7" rx="1.5"/><path d="M6 7.5h.01M6 16.5h.01M10 7.5h.01M10 16.5h.01"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    wrench: '<path d="M14.7 6.3a4 4 0 0 0 5 5L22 14l-8 8-2.3-2.3a4 4 0 0 0-5-5L2 10l8-8z" transform="scale(.9) translate(1.3 1.3)"/>',
     ext: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
     back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
     chev: '<path d="m9 18 6-6-6-6"/>',
@@ -61,6 +62,7 @@
       { key: "command", label: "Command center", href: "/", icon: "radar", hint: "Live topology, incidents and fleet" },
       { key: "problems", label: "Problems", href: "/problems", icon: "alert", hint: "Every problem with severity and history" },
       { key: "latest", label: "Latest data", href: "/latest", icon: "activity", hint: "Last value of every monitored item" },
+      { key: "maintenance", label: "Maintenance", href: "/maintenance", icon: "wrench", hint: "Silence alarms during planned work" },
     ] },
     { group: "Investigate", items: [
       { key: "finder", label: "Find device", href: "/#finder", icon: "search", hint: "IP, MAC, room or description" },

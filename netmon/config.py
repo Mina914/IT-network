@@ -107,6 +107,11 @@ class Thresholds:
     utilization_clear_percent: float = 70
     errors_per_poll: int = 50                # new in+out errors between two polls
     poe_budget_percent: float = 90
+    discards_per_poll: int = 1000            # dropped packets between two polls on an uplink/core port
+    broadcast_pps: float = 2000              # broadcast packets/s on any port = storm (loop?)
+    stp_changes_per_poll: int = 10           # spanning tree topology changes between two polls
+    sfp_rx_low_dbm: float = -20.0            # SFP receive level warning, when the switch gives no limit
+    baseline_factor: float = 3.0             # uplink traffic this many times above (or far below) usual
 
 
 @dataclass
@@ -141,6 +146,16 @@ class VerifyCfg:
     enabled: bool = True
     interval_seconds: int = 900              # automatic run every 15 minutes (0 = only on demand)
     concurrency: int = 4                     # switches verified at the same time
+
+
+@dataclass
+class ReportsCfg:
+    """Availability report saved to a folder on a schedule (no email needed)."""
+    schedule: str = "weekly"                 # daily | weekly | monthly | off
+    folder: str = "reports"                  # relative to the folder of config.yaml
+    hour: int = 7                            # local hour the report is written
+    weekday: int = 6                         # weekly: 0 = Monday ... 6 = Sunday
+    keep: int = 52                           # saved reports to keep (oldest deleted)
 
 
 @dataclass
@@ -184,6 +199,7 @@ class Config:
     verify: VerifyCfg = field(default_factory=VerifyCfg)
     patch_panels_csv: str = ""
     branding: BrandingCfg = field(default_factory=BrandingCfg)
+    reports: ReportsCfg = field(default_factory=ReportsCfg)
     alerts: AlertsCfg = field(default_factory=AlertsCfg)
     devices: list[Device] = field(default_factory=list)
     dashboard_url: str = ""
@@ -243,6 +259,13 @@ def load_config(path: str | Path) -> Config:
             or not 0.2 <= float(cfg.ping.timeout_seconds) <= 5:
         raise ValueError("ping: count 1-10, interval_seconds >= 10, timeout_seconds 0.2-5")
     cfg.patch_panels_csv = raw.get("patch_panels_csv", "") or ""
+    cfg.reports = _dc(ReportsCfg, raw.get("reports"), "reports")
+    r = cfg.reports
+    if r.schedule not in ("daily", "weekly", "monthly", "off"):
+        raise ValueError("reports.schedule must be daily, weekly, monthly or off")
+    if not 0 <= int(r.hour) <= 23 or not 0 <= int(r.weekday) <= 6 or int(r.keep) < 1:
+        raise ValueError("reports: hour 0-23, weekday 0-6 (0 = Monday), keep at least 1")
+    r.folder = str(Path(r.folder) if Path(str(r.folder)).is_absolute() else base / str(r.folder))
     cfg.branding = _dc(BrandingCfg, raw.get("branding"), "branding")
     b = cfg.branding
     b.name, b.subtitle = str(b.name)[:40], str(b.subtitle)[:80]

@@ -49,6 +49,16 @@ class Login(BaseModel):
     password: str
 
 
+class MaintenanceIn(BaseModel):
+    devices: list[str] = []          # empty: every switch
+    minutes: int = 60                # length of the window, starting now (or at start_ts)
+    start_ts: float | None = None
+    reason: str = ""
+
+
+REPORT_NAME = re.compile(r"netmon-(day|week|month)-report-\d{4}-\d{2}-\d{2}\.html")
+
+
 class PollScheduler:
     """Per switch:
       * a FULL refresh every `interval` seconds (all ports, counters, CDP, health, PoE);
@@ -318,6 +328,24 @@ def create_app(cfg: Config) -> FastAPI:
         if cfg.auth.enabled and not auth.has_users():
             log.warning("no dashboard users yet: create one with  python -m netmon -c <config> user add <name> --role admin")
 
+        async def maintenance_and_reports():
+            """Every 30 s: start/end maintenance windows; write the scheduled report when due."""
+            while True:
+                await asyncio.sleep(30)
+                try:
+                    monitor.maintenance_refresh()
+                    monitor.maintenance_tick()
+                    rows = db.query("SELECT value FROM meta WHERE key='last_report'")
+                    last = float(rows[0]["value"]) if rows else None
+                    if reports.due(cfg.reports, last):
+                        history.flush()
+                        path = await asyncio.to_thread(reports.save_report, monitor, history, cfg.reports)
+                        db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('last_report', ?)", (str(time.time()),))
+                        monitor._event("info", None, None, f"Scheduled report saved: {path}")
+                except Exception as e:
+                    log.error("maintenance/report task failed: %s", e)
+        background.append(asyncio.create_task(maintenance_and_reports()))
+
         async def housekeeping():
             while True:
                 await asyncio.sleep(600)
@@ -399,6 +427,10 @@ def create_app(cfg: Config) -> FastAPI:
     @app.get("/report")
     async def report_page():
         return FileResponse(STATIC / "report.html")
+
+    @app.get("/maintenance")
+    async def maintenance_page():
+        return FileResponse(STATIC / "maintenance.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -562,6 +594,72 @@ def create_app(cfg: Config) -> FastAPI:
             return await asyncio.to_thread(reports.build, monitor, history, range)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    @app.get("/api/reports/saved")
+    async def saved_reports():
+        return {"schedule": cfg.reports.schedule, "folder": cfg.reports.folder,
+                "files": await asyncio.to_thread(reports.saved_reports, cfg.reports)}
+
+    @app.get("/reports/saved/{name}")
+    async def saved_report_file(name: str):
+        if not REPORT_NAME.fullmatch(name):
+            raise HTTPException(404, "no such report")
+        path = Path(cfg.reports.folder) / name
+        if not path.is_file():
+            raise HTTPException(404, "no such report")
+        return FileResponse(path, media_type="text/html")
+
+    @app.post("/api/reports/save-now")
+    async def save_report_now(request: Request):
+        require_admin(request)
+        if cfg.reports.schedule == "off":
+            raise HTTPException(409, "scheduled reports are off (reports.schedule)")
+        history.flush()
+        path = await asyncio.to_thread(reports.save_report, monitor, history, cfg.reports)
+        return {"name": path.name}
+
+    # ------------------------------------------------------------------ maintenance windows
+    @app.get("/api/maintenance")
+    async def maintenance_list():
+        now = time.time()
+        rows = db.maintenance_windows(since=now - 7 * 86400)
+        for r in rows:
+            r["state"] = ("ended" if r["ended_ts"] is not None or r["end_ts"] <= now
+                          else "active" if r["start_ts"] <= now else "planned")
+        return {"now": now, "windows": rows}
+
+    @app.post("/api/maintenance")
+    async def maintenance_add(body: MaintenanceIn, request: Request):
+        require_admin(request)
+        unknown = [d for d in body.devices if d not in monitor.devices]
+        if unknown:
+            raise HTTPException(400, f"unknown switch: {unknown[0]}")
+        if not 5 <= body.minutes <= 7 * 24 * 60:
+            raise HTTPException(400, "a maintenance window is 5 minutes to 7 days long")
+        now = time.time()
+        start = body.start_ts if body.start_ts and body.start_ts > now else now
+        if start > now + 30 * 86400:
+            raise HTTPException(400, "start within the next 30 days")
+        w = db.add_maintenance(sorted(set(body.devices)), start, start + body.minutes * 60,
+                               body.reason.strip()[:200], user_of(request)["username"])
+        monitor.maintenance_refresh()
+        monitor.maintenance_tick()
+        monitor._event("info", None, None, f"Maintenance window planned by {user_of(request)['username']}: "
+                       f"{', '.join(w['devices']) or 'all switches'}, "
+                       f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(w['start_ts']))} to "
+                       f"{time.strftime('%H:%M', time.localtime(w['end_ts']))}"
+                       + (f" ({w['reason']})" if w["reason"] else ""))
+        return w
+
+    @app.post("/api/maintenance/{window_id}/end")
+    async def maintenance_end(window_id: int, request: Request):
+        require_admin(request)
+        w = db.end_maintenance(window_id)
+        if not w:
+            raise HTTPException(404, "unknown maintenance window")
+        monitor.maintenance_refresh()
+        monitor.maintenance_tick()
+        return w
 
     @app.post("/api/test-notify")
     async def test_notify(request: Request):

@@ -59,7 +59,7 @@
           <td><span class="sev ${r.level}">${LABEL[r.level]}</span></td>
           <td><span class="${r.status === "PROBLEM" ? "st-problem" : "st-resolved"}">${r.status}</span></td>
           <td class="nowrap"><a href="/#switch=${encodeURIComponent(r.device)}" title="Inspect ${esc(r.device)}">${esc(r.device)}</a></td>
-          <td>${esc(r.message)}</td>
+          <td>${esc(r.message)}${r.maint ? ` <span class="tag" title="Raised during a maintenance window: no sound, no email/Teams">MAINTENANCE</span>` : ""}</td>
           <td class="nowrap mono muted">${esc(fmtTime(r.cleared_ts)) || "—"}</td>
           <td class="num">${fmtDur(r.duration)}</td>
           <td class="nowrap">${r.acked_by ? `<span class="acked">${esc(r.acked_by)}</span>` : r.status === "PROBLEM" && role === "admin" ? `<button data-ack="${r.id}">Acknowledge</button>` : `<span class="muted">No</span>`}</td>

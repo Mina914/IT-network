@@ -23,6 +23,31 @@ LINK_RE = re.compile(
 )
 
 
+# %SW_MATM-4-MACFLAP_NOTIF: Host 0011.2233.4455 in vlan 10 is flapping between port Gi1/0/1 and port Gi1/0/2
+MACFLAP_RE = re.compile(r"%SW_MATM-\d-MACFLAP_NOTIF:\s*Host\s+(?P<mac>[0-9a-fA-F.:]+)\s+in\s+vlan\s+(?P<vlan>\d+)"
+                        r"\s+is flapping between port\s+(?P<p1>\S+)\s+and port\s+(?P<p2>\S+)", re.IGNORECASE)
+# %PM-4-ERR_DISABLE: bpduguard error detected on Gi1/0/5, putting Gi1/0/5 in err-disable state
+ERRDIS_RE = re.compile(r"%PM-\d-ERR_DISABLE:\s*(?P<cause>[\w\- ]+?) error detected on (?P<ifname>[A-Za-z\-]+[0-9/.:]+)",
+                       re.IGNORECASE)
+# %SYS-5-CONFIG_I: Configured from console by admin on vty0 (10.1.2.3)
+CONFIG_RE = re.compile(r"%SYS-\d-CONFIG_I:\s*Configured from (?P<src>\S+) by (?P<by>.+?)\s*$", re.IGNORECASE)
+
+
+def parse_hint(text: str):
+    """Other messages NetMon uses as hints: ('macflap', mac, vlan, [p1, p2]),
+    ('errdisable', ifname, cause) or ('config', who). None when not one of them."""
+    m = MACFLAP_RE.search(text)
+    if m:
+        return "macflap", m.group("mac"), m.group("vlan"), [m.group("p1").rstrip(","), m.group("p2").rstrip(",.")]
+    m = ERRDIS_RE.search(text)
+    if m:
+        return "errdisable", m.group("ifname"), m.group("cause")
+    m = CONFIG_RE.search(text.strip())
+    if m:
+        return "config", m.group("by")
+    return None
+
+
 def parse_link_message(text: str):
     m = LINK_RE.search(text)
     if not m:
@@ -44,6 +69,16 @@ class _Proto(asyncio.DatagramProtocol):
         text = data.decode("utf-8", "replace")
         parsed = parse_link_message(text)
         if not parsed:
+            hint = parse_hint(text)
+            device = self.monitor.find_device_by_ip(addr[0]) if hint else None
+            if not device:
+                return
+            if hint[0] == "macflap":
+                self.monitor.apply_mac_flap(device, hint[1], hint[2], hint[3])
+            elif hint[0] == "errdisable":
+                self.monitor.apply_errdisable_hint(device, hint[1], hint[2])
+            else:
+                self.monitor.apply_config_hint(device, hint[1])
             return
         device = self.monitor.find_device_by_ip(addr[0])
         if not device:

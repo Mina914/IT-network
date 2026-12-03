@@ -84,6 +84,15 @@ def check_device(dev, link_ports: set, fleet_versions: dict) -> list[dict]:
     add("uptime", "Rebooted (patched) in the last year", PASS if days < 365 else WARN,
         f"up {int(days)} days" + ("" if days < 365 else ": probably missing security updates"))
 
+    cfg = dev.config or {}
+    if cfg.get("running_changed") is None:
+        add("config-saved", "Running config is saved", UNKNOWN, "CISCO-CONFIG-MAN-MIB not available")
+    elif cfg.get("unsaved"):
+        add("config-saved", "Running config is saved", WARN,
+            "changed" + (f" by {cfg['by']}" if cfg.get("by") else "") + " but not saved: a reboot loses it (write memory)")
+    else:
+        add("config-saved", "Running config is saved", PASS, "no unsaved changes")
+
     add("mgmt-access", "Telnet off / SSH v2 only / password encryption", UNKNOWN,
         "needs config access (config backup feature, pending security approval)")
     return res

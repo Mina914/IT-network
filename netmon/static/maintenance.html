@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>NetMon · Maintenance</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23eceef1'/><g fill='none' stroke='%2308090b' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
+<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ui.css">
+<link rel="stylesheet" href="/static/ops.css">
+<script src="/static/brand.js"></script>
+</head>
+<body data-page="maintenance">
+<main class="page">
+  <div class="page-head">
+    <div class="grow"><h2>Maintenance</h2><p>Plan a window before a reboot, an upgrade or a re-cabling. Problems on those switches are still shown and logged, but make no sound and send no email or Teams message. A problem still open when the window ends becomes a normal problem.</p></div>
+    <span class="updated" id="updated"></span>
+  </div>
+  <section class="panel" id="planPanel">
+    <div class="toolbar">
+      <label class="field">Starts
+        <select id="mStart" class="input"><option value="0">Now</option><option value="30">In 30 minutes</option><option value="60">In 1 hour</option><option value="tonight">Tonight 22:00</option></select></label>
+      <label class="field">Length
+        <select id="mLen" class="input"><option value="30">30 minutes</option><option value="60" selected>1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="1440">1 day</option></select></label>
+      <label class="field grow">Reason <input id="mReason" class="input" maxlength="200" placeholder="e.g. IOS upgrade on the core"></label>
+      <button class="btn primary" id="mAdd">Start maintenance</button>
+    </div>
+    <div style="padding:10px 12px 12px">
+      <div class="muted small" style="margin-bottom:8px">Switches (none ticked = every switch)</div>
+      <div id="mDevices" style="display:flex;flex-wrap:wrap;gap:6px 16px"></div>
+    </div>
+  </section>
+  <section class="panel" style="margin-top:16px">
+    <div class="table-wrap">
+      <table class="data stack">
+        <thead><tr><th>State</th><th>Switches</th><th>From</th><th>Until</th><th>Reason</th><th>By</th><th></th></tr></thead>
+        <tbody id="rows"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script src="/static/shell.js"></script>
+<script src="/static/maintenance.js"></script>
+</body>
+</html>
