@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>NetMon · VLANs</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23eceef1'/><g fill='none' stroke='%2308090b' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
+<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ui.css">
+<link rel="stylesheet" href="/static/ops.css">
+<link rel="stylesheet" href="/static/vlans.css">
+<script src="/static/brand.js"></script>
+</head>
+<body data-page="vlans">
+<main class="page">
+  <div class="page-head">
+    <div class="grow"><h2>VLANs</h2><p>Reference list of every VLAN and the devices with a fixed IP. Mask, usable hosts, first and last address and broadcast are worked out from the network address. Rows that look wrong are kept as typed and flagged so they can be checked.</p></div>
+    <span class="updated" id="updated"></span>
+  </div>
+  <div class="vl-stats" id="stats"></div>
+  <section class="panel">
+    <div class="toolbar">
+      <div class="seg" id="tabs"><button class="on" data-tab="vlans">VLANs</button><button data-tab="static">Static IPs</button></div>
+      <label class="search grow"><input id="q" class="input" placeholder="Search VLAN, department, IP…" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" id="onlyFlagged"> Flagged only</label>
+      <span class="vl-admin" hidden>
+        <button class="btn primary" id="add">Add VLAN</button>
+        <button class="btn" id="import">Import CSV</button>
+      </span>
+      <a class="btn" id="export" href="/api/vlans/export/vlans.csv">Export CSV</a>
+      <input type="file" id="file" accept=".csv,text/csv" hidden>
+    </div>
+    <div class="table-wrap">
+      <table class="data vl" id="vlTable">
+        <thead id="thead"></thead>
+        <tbody id="rows"><tr><td class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg" class="vl-dlg">
+  <form method="dialog" id="form">
+    <h3 id="dlgTitle">Add VLAN</h3>
+    <div class="vl-grid" id="fields"></div>
+    <div class="vl-preview mono small" id="preview"></div>
+    <div class="vl-err" id="err" hidden></div>
+    <div class="vl-actions">
+      <button type="button" class="btn danger" id="del" hidden>Delete</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" id="cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="impDlg" class="vl-dlg">
+  <form method="dialog" id="impForm">
+    <h3>Import CSV</h3>
+    <p class="muted small" id="impInfo"></p>
+    <label class="check"><input type="checkbox" id="impReplace" checked> Replace the current list (otherwise add to it)</label>
+    <div class="vl-err" id="impErr" hidden></div>
+    <div class="vl-actions"><span class="grow"></span>
+      <button type="button" class="btn" id="impCancel">Cancel</button>
+      <button type="submit" class="btn primary" id="impGo">Import</button></div>
+  </form>
+</dialog>
+<script src="/static/shell.js"></script>
+<script src="/static/vlans.js"></script>
+</body>
+</html>

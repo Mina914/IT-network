@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -24,6 +24,7 @@ from .inventory import Inventory
 from .monitor import Monitor
 from .notify import Notifier
 from .patchpanels import PatchPanels
+from .vlans import VlanStore
 
 log = logging.getLogger("netmon")
 STATIC = Path(__file__).parent / "static"
@@ -54,6 +55,27 @@ class MaintenanceIn(BaseModel):
     minutes: int = 60                # length of the window, starting now (or at start_ts)
     start_ts: float | None = None
     reason: str = ""
+
+
+class VlanIn(BaseModel):
+    vlan_id: int | str
+    name: str = ""
+    cidr: str = ""
+    mask: str = ""
+    gateway: str = ""
+    mark: str = ""
+    notes: str = ""
+
+
+class StaticIpIn(BaseModel):
+    ip: str
+    device: str = ""
+    notes: str = ""
+
+
+class CsvIn(BaseModel):
+    csv: str
+    replace: bool = False
 
 
 REPORT_NAME = re.compile(r"netmon-(day|week|month)-report-\d{4}-\d{2}-\d{2}\.html")
@@ -250,6 +272,12 @@ def create_app(cfg: Config) -> FastAPI:
     history = History(db, cfg.history)
     inventory = Inventory(db, monitor, cfg.inventory)
     monitor.history = history
+    vlans = VlanStore(db)
+    try:
+        for msg in vlans.seed_from(cfg.config_dir):
+            log.info("VLAN reference loaded from %s", msg)
+    except (OSError, ValueError) as e:
+        log.error("could not load the VLAN reference CSV: %s", e)
 
     sim = None
     if cfg.demo:
@@ -427,6 +455,10 @@ def create_app(cfg: Config) -> FastAPI:
     @app.get("/report")
     async def report_page():
         return FileResponse(STATIC / "report.html")
+
+    @app.get("/vlans")
+    async def vlans_page():
+        return FileResponse(STATIC / "vlans.html")
 
     @app.get("/maintenance")
     async def maintenance_page():
@@ -660,6 +692,84 @@ def create_app(cfg: Config) -> FastAPI:
         monitor.maintenance_refresh()
         monitor.maintenance_tick()
         return w
+
+    # ------------------------------------------------------------------ VLAN / static IP reference
+    def _bad(e: ValueError):
+        return HTTPException(400, str(e))
+
+    @app.get("/api/vlans")
+    async def vlan_list():
+        return vlans.list()
+
+    @app.post("/api/vlans")
+    async def vlan_add(body: VlanIn, request: Request):
+        require_admin(request)
+        try:
+            return {"id": vlans.add(body.model_dump(), user_of(request)["username"])}
+        except ValueError as e:
+            raise _bad(e) from None
+
+    @app.put("/api/vlans/{row_id}")
+    async def vlan_edit(row_id: int, body: VlanIn, request: Request):
+        require_admin(request)
+        try:
+            ok = vlans.update(row_id, body.model_dump(), user_of(request)["username"])
+        except ValueError as e:
+            raise _bad(e) from None
+        if not ok:
+            raise HTTPException(404, "unknown VLAN row")
+        return {"id": row_id}
+
+    @app.delete("/api/vlans/{row_id}")
+    async def vlan_delete(row_id: int, request: Request):
+        require_admin(request)
+        if not vlans.delete(row_id):
+            raise HTTPException(404, "unknown VLAN row")
+        return {"deleted": row_id}
+
+    @app.post("/api/static-ips")
+    async def static_add(body: StaticIpIn, request: Request):
+        require_admin(request)
+        try:
+            return {"id": vlans.add_static(body.model_dump(), user_of(request)["username"])}
+        except ValueError as e:
+            raise _bad(e) from None
+
+    @app.put("/api/static-ips/{row_id}")
+    async def static_edit(row_id: int, body: StaticIpIn, request: Request):
+        require_admin(request)
+        try:
+            ok = vlans.update_static(row_id, body.model_dump(), user_of(request)["username"])
+        except ValueError as e:
+            raise _bad(e) from None
+        if not ok:
+            raise HTTPException(404, "unknown static IP row")
+        return {"id": row_id}
+
+    @app.delete("/api/static-ips/{row_id}")
+    async def static_delete(row_id: int, request: Request):
+        require_admin(request)
+        if not vlans.delete_static(row_id):
+            raise HTTPException(404, "unknown static IP row")
+        return {"deleted": row_id}
+
+    @app.post("/api/vlans/import")
+    async def vlan_import(body: CsvIn, request: Request):
+        require_admin(request)
+        if len(body.csv) > 1_000_000:
+            raise HTTPException(413, "CSV file too large")
+        try:
+            return vlans.import_csv(body.csv, user_of(request)["username"], body.replace)
+        except ValueError as e:
+            raise _bad(e) from None
+
+    @app.get("/api/vlans/export/{kind}.csv")
+    async def vlan_export(kind: str):
+        if kind not in ("vlans", "static-ips"):
+            raise HTTPException(404, "no such list")
+        name = "netmon-vlans.csv" if kind == "vlans" else "netmon-static-ips.csv"
+        return Response(vlans.export_csv("static" if kind == "static-ips" else "vlans"), media_type="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.post("/api/test-notify")
     async def test_notify(request: Request):

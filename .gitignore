@@ -18,3 +18,7 @@ build/
 dist/
 .venv-build/
 snmp-credentials.dat
+
+# company VLAN / static IP reference (loaded locally, never committed or shipped)
+vlans.csv
+static-ips.csv
