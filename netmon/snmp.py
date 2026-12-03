@@ -518,7 +518,7 @@ class SnmpBackend:
                         arp.append((".".join(str(x) for x in idx[3:]), mac_from_bytes(bytes(val))))
         except SnmpError as e:
             notes.append(f"ARP table not readable: {e}")
-        return {"macs": list(seen.values()), "arp": arp, "vlans": len(vlans),
+        return {"macs": list(seen.values()), "arp": arp, "vlans": len(vlans), "vlan_ids": sorted(vlans),
                 "vlans_failed": len(failed), "notes": notes}
 
     async def _bridge_table(self, dev, target, ctx: str, vlan: int | None) -> list[tuple[str, int | None, int]]:

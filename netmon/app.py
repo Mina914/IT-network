@@ -524,6 +524,15 @@ def create_app(cfg: Config) -> FastAPI:
             raise HTTPException(404, "unknown device")
         return monitor.device_dict(d)
 
+    @app.get("/api/devices/{name}/vlans")
+    async def device_vlans(name: str):
+        """The switch's VLANs with their names and subnets from the VLAN reference list."""
+        d = monitor.devices.get(name)
+        if not d:
+            raise HTTPException(404, "unknown device")
+        scan = inventory.scans.get(name, {})
+        return await asyncio.to_thread(vlans.for_switch, list(d.ports.values()), scan.get("vlan_ids"))
+
     @app.post("/api/devices/{name}/poll")
     async def poll(name: str, request: Request):
         require_admin(request)

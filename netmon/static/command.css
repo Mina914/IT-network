@@ -350,3 +350,15 @@ body.wall .fleet-head span:nth-child(n+6), body.wall .fl-row > :nth-child(n+6) {
   .finder input { font-size: var(--fs-3); }
 }
 tr.clickable { cursor: pointer; }
+
+/* VLANs on this switch (names from the VLAN reference list) */
+.sw-vlans { border: 1px solid var(--line); border-radius: var(--r3); background: var(--surface); margin: 14px 0; overflow: hidden; }
+.sw-vlans > summary { cursor: pointer; padding: 10px 14px; list-style-position: inside; }
+.sw-vlans > summary b { font-size: var(--fs-1); font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+.sw-vlans .table-wrap { border-top: 1px solid var(--line); max-height: 320px; overflow: auto; }
+.sw-vlans tr[data-vlan] { cursor: pointer; }
+.sw-vlans tr.sel td { background: var(--accent-soft); }
+.sw-vlans .nodesc { color: var(--warn); }
+.sw-vlans .mark { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.sw-vlans .mark.green { background: #2fa84f; } .sw-vlans .mark.red { background: #d64545; }
+.vname { color: var(--text-3); font-family: var(--font); margin-left: 6px; }

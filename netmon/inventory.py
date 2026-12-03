@@ -51,7 +51,7 @@ class Inventory:
             self.scans[device] = {**prev, "ts": time.time(), "error": error}
             return
         self.scans[device] = {"ts": time.time(), "error": "", "table": len(res.get("macs", [])),
-                              "arp": len(res.get("arp", [])), "vlans": res.get("vlans"),
+                              "arp": len(res.get("arp", [])), "vlans": res.get("vlans"), "vlan_ids": res.get("vlan_ids"),
                               "vlans_failed": res.get("vlans_failed", 0), "notes": res.get("notes", [])}
 
     def apply(self, device: str, fdb: list[tuple[str, int | None, int]], arp: list[tuple[str, str]]):
