@@ -59,7 +59,7 @@ NetMon also comes as a normal Windows program, so teammates don't need Python or
 **Get the installer.** Every push to `master` (and every pull request) builds it on GitHub:
 open the repository's **Actions** tab, pick the latest **Windows app** run, and download
 `NetMon-Windows-<version>` under *Artifacts* (a zip holding `NetMon-Setup-<version>.exe` and a
-portable version). Pushing a tag such as `v0.2.0` also publishes it as a GitHub release. To build
+portable version). When the version number in `netmon/__init__.py` is new, the build on `master` also publishes it as a GitHub release (**Releases** on the repository page). To build
 it on your own PC instead: `powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1`
 (needs Python 3.11+, and Inno Setup 6 for the installer).
 
