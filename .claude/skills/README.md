@@ -10,6 +10,7 @@ copy the new version in and repeat the security review below. How Claude uses th
 | `design-taste-frontend` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) `skills/taste-skill` (v2.5.1) | `952435f` | MIT, © 2026 Leonxlnx |
 | `brainstorming`, `dispatching-parallel-agents`, `executing-plans`, `finishing-a-development-branch`, `receiving-code-review`, `requesting-code-review`, `subagent-driven-development`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `using-superpowers`, `verification-before-completion`, `writing-plans`, `writing-skills` | [obra/superpowers](https://github.com/obra/superpowers) `skills/` (v7.0.2) | `22f0b46` | MIT, © 2025 Jesse Vincent |
 | `webapp-testing` | [anthropics/skills](https://github.com/anthropics/skills/tree/main/skills/webapp-testing) | `6e83444` | Apache 2.0 |
+| `hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) `skills/hallmark` (v2.0.0) | `04977e1` | MIT, © 2026 Hallmark contributors |
 | `test-master` | [Jeffallan/claude-skills](https://github.com/Jeffallan/claude-skills) `plugin/skills/test-master` | `91a7ed2` | MIT, © 2025 |
 
 Each folder keeps its upstream `LICENSE`.
@@ -20,6 +21,9 @@ Each folder keeps its upstream `LICENSE`.
   because project skills have no plugin prefix.
 - superpowers: `diagnosing-superpowers` was **left out** (see below), and the plugin's
   SessionStart hook was not installed. `CLAUDE.md` tells Claude when to use each skill instead.
+- hallmark: `scripts/imagegen.mjs` (and its test fixture), `scripts/install.mjs`,
+  `scripts/install-hook.mjs` and `agents/openai.yaml` were **left out** (see below). Its reference
+  files still mention them; `CLAUDE.md` says they are absent on purpose.
 - Nothing else was edited.
 
 ## Security review (2026-12-03)
@@ -39,6 +43,11 @@ access, file deletion, hooks, and hidden instructions to the model.
 | `subagent-driven-development`, `executing-plans` | Small bash helpers that only run `git` read commands and write notes in a work folder. | OK. |
 | `webapp-testing` | `scripts/with_server.py` starts the given local server command, waits for its port, runs the test, then stops it. | OK. |
 | `test-master` | Markdown only, no scripts. | OK. |
+| `hallmark` (reviewed 2026-12-08) | `scripts/imagegen.mjs` sends image prompts to Together AI (`api.together.xyz`) with `TOGETHER_API_KEY`. | Not installed. |
+| `hallmark` | `scripts/install.mjs` copies the skill into `~/.claude`, `~/.codex`, `~/.cursor` and deletes old copies; `scripts/install-hook.mjs` writes a PostToolUse hook into `~/.claude/settings.json` or `.claude/settings.json`. | Not installed; no hook added. |
+| `hallmark` | `scripts/theme.mjs photos --save` downloads from `upload.wikimedia.org` (only that host). Theme files link Google Fonts and Fontshare. | Kept; `CLAUDE.md` forbids these fetches and links in NetMon. Fonts are bundled. |
+| `hallmark` | `sloplint.mjs`, `sloplint-render.mjs`, `capture.mjs`, `picture.mjs` read the given files, start a local headless Chrome through puppeteer (if installed) on `127.0.0.1` or the given URL, and write screenshots and reports under `.hallmark/`. `refcheck.mjs` deletes only its own temp folders. No network calls of their own. | OK; `.hallmark/` git-ignored. |
+| `hallmark` | `scripts/lint-hook.mjs` only reads the edited file and runs the linter; nothing installs it. 6 MB of theme preview pictures. | OK. |
 | All | No credential or `~/.ssh`/`~/.aws` access, no obfuscated code, no "hide this from the user" instructions found. | — |
 
 `tests/test_claude_skills.py` checks this setup on every test run.

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>NetMon · Availability report</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23eceef1'/><g fill='none' stroke='%2308090b' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
-<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2315191c'/><g fill='none' stroke='%23f7b83d' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
+<link rel="preload" href="/static/fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/ui.css">
 <link rel="stylesheet" href="/static/report.css">
 <script src="/static/brand.js"></script>
@@ -18,7 +18,7 @@
     <div class="seg" id="seg">
       <button data-r="day">24 hours</button><button data-r="week" class="active">7 days</button><button data-r="month">30 days</button>
     </div>
-    <button id="print" class="btn primary"><svg class="ico sm" viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print / PDF</button>
+    <button id="print" class="btn primary"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print / PDF</button>
   </div>
   <article class="sheet" id="out"><p class="muted">Loading…</p></article>
 </main>

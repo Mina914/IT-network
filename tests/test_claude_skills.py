@@ -17,7 +17,7 @@ EXPECTED = {
     "finishing-a-development-branch", "receiving-code-review", "requesting-code-review",
     "subagent-driven-development", "systematic-debugging", "test-driven-development",
     "using-git-worktrees", "using-superpowers", "verification-before-completion",
-    "writing-plans", "writing-skills", "webapp-testing", "test-master",
+    "writing-plans", "writing-skills", "webapp-testing", "test-master", "hallmark",
 }
 
 
@@ -106,3 +106,28 @@ def test_superpowers_repo_helper_runs():
     script = SKILLS / "subagent-driven-development" / "scripts" / "sdd-repo"
     out = subprocess.run(["bash", str(script)], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert out.returncode == 0 and Path(out.stdout.strip()).resolve() == ROOT
+
+
+def test_hallmark_cannot_send_data_or_change_settings():
+    """Hallmark is vendored without the scripts that call Together AI (imagegen) or
+    write hooks into ~/.claude/settings.json (install, install-hook)."""
+    scripts = SKILLS / "hallmark" / "scripts"
+    for gone in ("imagegen.mjs", "install.mjs", "install-hook.mjs"):
+        assert not (scripts / gone).exists(), gone
+    for f in scripts.rglob("*.mjs"):
+        text = f.read_text(encoding="utf-8", errors="ignore")
+        assert "api.together.xyz" not in text, f
+        assert "settings.json" not in text, f
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_hallmark_linter_runs_offline_on_netmon():
+    lint = SKILLS / "hallmark" / "scripts" / "sloplint.mjs"
+    out = subprocess.run(["node", str(lint), str(ROOT / "netmon" / "static" / "ui.css"), "--scope", "app", "--json"],
+                         capture_output=True, text=True, timeout=120)
+    assert out.stdout.lstrip().startswith("{"), out.stderr
+
+
+def test_netmon_ui_carries_the_hallmark_stamp():
+    first = (ROOT / "netmon" / "static" / "ui.css").read_text(encoding="utf-8").splitlines()[0]
+    assert first.startswith("/* Hallmark") and "theme: Console" in first

@@ -20,7 +20,7 @@
     const warn = Object.entries(s.warnings);
     $("out").innerHTML = `
       <h1>Network availability report</h1>
-      <p class="period">${dt(d.start)} – ${dt(d.end)} · ${s.switches} switches · ${s.links} uplinks</p>
+      <p class="period">${dt(d.start)} to ${dt(d.end)}, ${s.switches} switches, ${s.links} uplinks</p>
       ${d.full_period ? "" : `<p class="note callout">NetMon has only been monitoring for ${dur(d.monitored_s)} of the ${dur(d.requested_s)} asked for. Availability is calculated over the monitored time only.</p>`}
       <div class="kpis">
         <div class="kpi"><div class="k">Worst availability</div><div class="v">${pct(s.worst_availability)}</div></div>
@@ -28,7 +28,7 @@
         <div class="kpi"><div class="k">Switch outages</div><div class="v">${s.switch_outages}</div></div>
         <div class="kpi"><div class="k">Time with any problem</div><div class="v">${dur(s.time_with_any_problem_s)}</div></div>
       </div>
-      ${warn.length ? `<p class="note">Warnings in this period: ${warn.map(([k, n]) => `${esc(WARN[k] || k)} ×${n}`).join(" · ")}</p>` : ""}
+      ${warn.length ? `<p class="note">Warnings in this period: ${warn.map(([k, n]) => `${esc(WARN[k] || k)} ×${n}`).join(", ")}</p>` : ""}
 
       <h2>Uplinks</h2>
       <div class="table-wrap"><table><thead><tr><th>Link</th><th class="num">Outages</th><th class="num">Downtime</th><th class="num">Longest</th><th class="num">Availability</th></tr></thead>

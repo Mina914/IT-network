@@ -57,7 +57,7 @@ def test_login_page_and_fonts_work_before_signing_in(client):
     assert r.status_code == 200
     for ref in refs(r.text):
         assert client.get(ref).status_code == 200, ref
-    for font in ("geist.woff2", "geist-ext.woff2", "geist-mono.woff2"):
+    for font in ("host-grotesk.woff2", "host-grotesk-ext.woff2", "atkinson-mono.woff2", "atkinson-mono-ext.woff2"):
         assert client.get(f"/static/fonts/{font}").status_code == 200
     # everything else still needs a session
     for path in ("/static/app.js", "/static/shell.js", "/static/ops.js", "/api/state"):

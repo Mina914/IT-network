@@ -1,44 +1,47 @@
 /* Phone view (/m). Needs ui.css. */
 body.mobile { font-size: 15px; padding-bottom: env(safe-area-inset-bottom); }
 .m-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 16px;
-  padding-top: env(safe-area-inset-top); background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  padding-top: env(safe-area-inset-top); background: var(--bg); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 600; }
 .brand .mark { width: 28px; height: 28px; }
 .brand .mark svg { width: 17px; height: 17px; }
 .conn span { display: inline !important; }
 main { padding: 16px; max-width: 640px; margin: 0 auto; }
-.m-verdict { display: flex; align-items: center; justify-content: space-between; padding: 18px; border-radius: var(--r3); background: var(--surface); border: 1px solid var(--line); position: relative; overflow: hidden; }
+.m-verdict { display: flex; align-items: center; justify-content: space-between; padding: 20px; border-radius: var(--r3); background: var(--surface); border: 1px solid var(--line); position: relative; overflow: hidden; }
 .m-verdict::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--ok); }
 .m-verdict.warm::before { background: var(--warn); }
-.m-verdict.hot { background: var(--crit-soft); border-color: color-mix(in srgb, var(--crit) 40%, transparent); }
+.m-verdict.hot { background: var(--crit-fill); border-color: var(--crit); }
 .m-verdict.hot::before { background: var(--crit); }
-.m-verdict .k, .m-stats .k { font: 500 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
-.m-verdict b { font: 500 44px/1 var(--mono); letter-spacing: -.03em; }
+.m-verdict .k, .m-stats .k { font: 500 var(--fs-1)/1 var(--font); color: var(--text-3); }
+.m-verdict b { font: 400 44px/1 var(--mono); letter-spacing: -.04em; font-variant-numeric: tabular-nums slashed-zero; }
 .m-verdict.hot b { color: var(--crit); }
 .m-verdict.warm b { color: var(--warn); }
-.m-stats { display: grid; grid-template-columns: 1fr 1fr; margin-top: 10px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--surface); overflow: hidden; }
-.m-stats > div { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
+.m-stats { display: grid; grid-template-columns: 1fr 1fr; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--surface); overflow: hidden; }
+.m-stats > div { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
 .m-stats > div + div { border-left: 1px solid var(--line); }
-.m-stats b { font: 500 26px/1 var(--mono); }
-h2 { margin: 26px 2px 10px; font-size: var(--fs-0); font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+.m-stats b { font: 400 28px/1 var(--mono); font-variant-numeric: tabular-nums slashed-zero; }
+h2 { margin: 28px 2px 12px; font-size: var(--fs-4); font-weight: 500; letter-spacing: -.01em; color: var(--text); }
 .m-list { border: 1px solid var(--line); border-radius: var(--r3); background: var(--surface); overflow: hidden; }
-.al { position: relative; padding: 14px 16px 14px 18px; border-bottom: 1px solid var(--line); }
+.al { position: relative; padding: 16px 16px 16px 20px; border-bottom: 1px solid var(--line); }
 .al:last-child { border-bottom: 0; }
 .al::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 2px 2px 0; background: var(--sev-high); }
 .al.warning::before { background: var(--sev-warning); }
 .al.info::before { background: var(--sev-information); }
 .al.acked { opacity: .6; }
 .al .m { font-weight: 500; line-height: 1.4; }
-.al .t { display: flex; justify-content: space-between; margin-top: 6px; font: 12px var(--mono); color: var(--text-3); }
-.al button { margin-top: 10px; height: 34px; width: 100%; border-radius: var(--r2); border: 1px solid var(--line-2); background: var(--surface-2); font-weight: 500; }
-.none { display: flex; align-items: center; gap: 10px; padding: 18px; color: var(--text-2); }
-.none::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+.al .t { display: flex; justify-content: space-between; margin-top: 8px; font: 12px var(--mono); color: var(--cool); }
+.al button { margin-top: 12px; height: 40px; width: 100%; border-radius: var(--r2); border: 1px solid var(--line-3); background: var(--surface-2); font-weight: 500; transition: background-color var(--dur-short) var(--ease); }
+.al button:hover { background: var(--surface-3); }
+.al button:active { background: var(--press); }
+.al button:disabled { opacity: .55; cursor: not-allowed; }
+.none { display: flex; align-items: center; gap: 12px; padding: 20px; color: var(--text-2); }
+.none::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--ok); }
 .sw { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 50px; padding: 0 16px; border-bottom: 1px solid var(--line); }
 .sw:last-child { border-bottom: 0; }
-.sw .d { width: 8px; height: 8px; border-radius: 50%; background: var(--unk); }
-.sw.up .d { background: var(--ok); } .sw.warning .d { background: var(--warn); } .sw.down .d { background: var(--crit); box-shadow: 0 0 0 3px var(--crit-soft); }
+.sw .d { width: 8px; height: 8px; border-radius: 2px; background: var(--unk); }
+.sw.up .d { background: var(--ok); } .sw.warning .d { background: var(--warn); } .sw.down .d { background: var(--crit); }
 .sw .n { font-weight: 600; }
-.sw .x { font: 12px var(--mono); color: var(--text-3); text-align: right; }
+.sw .x { font: 12px var(--mono); color: var(--cool); text-align: right; }
 .sw.down .x { color: var(--crit); }
 .foot { text-align: center; margin: 28px 0 12px; }
 .foot a { color: var(--text-2); }

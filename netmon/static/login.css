@@ -1,34 +1,29 @@
 /* Sign-in page. Needs ui.css (tokens and fonts). */
 body.login { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(380px, .9fr); min-height: 100vh; }
 .hero { position: relative; overflow: hidden; background: var(--bg-rail); border-right: 1px solid var(--line);
-  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1.2px); background-size: 22px 22px; }
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1.2px); background-size: 24px 24px; }
 .mesh { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mesh .links path { fill: none; stroke: var(--line-3); stroke-width: 1; }
-.mesh .flow path { fill: none; stroke: var(--ok); stroke-width: 1.4; stroke-dasharray: 6 260; stroke-linecap: round; animation: flow 3.6s linear infinite; opacity: .9; }
-.mesh .flow path:nth-child(2) { animation-delay: -1.2s; }
-.mesh .flow path:nth-child(3) { animation-delay: -2.4s; }
-@keyframes flow { to { stroke-dashoffset: -266; } }
+.mesh .flow path { fill: none; stroke: var(--cool); stroke-width: 1.4; stroke-linecap: round; }
 .mesh .nodes circle { fill: var(--surface-2); stroke: var(--text-3); stroke-width: 1.2; }
-.mesh .nodes circle:first-child { fill: var(--text); stroke: none; }
-.mesh .ping { fill: none; stroke: var(--ok); stroke-width: 1.2; transform-origin: 300px 160px; animation: ping 2.8s var(--ease) infinite; }
-@keyframes ping { from { transform: scale(1); opacity: .9; } to { transform: scale(5); opacity: 0; } }
+.mesh .nodes circle:first-child { fill: var(--accent); stroke: none; }
 .hero-copy { position: absolute; left: 48px; bottom: 44px; right: 48px; max-width: 460px; }
-.eyebrow { font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
-.hero-copy p { margin: 12px 0 0; font-size: var(--fs-5); line-height: 1.35; letter-spacing: -.015em; color: var(--text); text-wrap: balance; }
-.box { align-self: center; justify-self: center; width: min(360px, calc(100vw - 48px)); padding: 40px 0; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: var(--fs-3); }
+.hero-copy h2 { margin: 0; font-size: var(--fs-7); font-weight: 500; line-height: 1.04; letter-spacing: var(--tracking-display); color: var(--text); max-width: 14ch; }
+.hero-copy p { margin: 16px 0 0; font-size: var(--fs-4); line-height: 1.5; color: var(--text-3); max-width: 40ch; text-wrap: pretty; }
+.box { align-self: center; justify-self: center; width: min(360px, calc(100% - 48px)); padding: 40px 0; }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: var(--fs-3); }
 .brand .mark svg { width: 18px; height: 18px; }
-.box h1 { margin: 40px 0 0; font-size: var(--fs-6); font-weight: 600; letter-spacing: -.025em; }
-.sub { margin: 6px 0 28px; color: var(--text-3); }
+.box h1 { margin: 40px 0 0; font-size: var(--fs-6); font-weight: 500; letter-spacing: var(--tracking-display); }
+.sub { margin: 8px 0 28px; color: var(--text-3); }
 form { display: flex; flex-direction: column; }
-label { font-size: var(--fs-1); font-weight: 500; color: var(--text-2); margin: 14px 0 6px; }
+label { font-size: var(--fs-1); font-weight: 500; color: var(--text-2); margin: 16px 0 8px; }
 label:first-child { margin-top: 0; }
 form .input { height: 40px; font-size: var(--fs-3); }
-form .btn { height: 40px; margin-top: 22px; font-size: var(--fs-3); }
-.msg { margin: 14px 0 0; padding: 10px 12px; border-radius: var(--r2); background: var(--crit-soft); color: var(--crit); font-size: var(--fs-2); }
-.hint { margin-top: 22px; padding: 12px 14px; border-radius: var(--r2); background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-1); line-height: 1.6; }
-.hint code { display: block; margin-top: 6px; font-size: 11.5px; color: var(--text); overflow-wrap: anywhere; }
-.foot { margin-top: 36px; color: var(--text-4); font-size: var(--fs-1); }
+form .btn { height: 40px; margin-top: 24px; font-size: var(--fs-3); }
+.msg { margin: 16px 0 0; padding: 12px 12px; border-radius: var(--r2); background: var(--crit-soft); color: var(--crit); font-size: var(--fs-2); }
+.hint { margin-top: 24px; padding: 12px 16px; border-radius: var(--r2); background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-1); line-height: 1.6; }
+.hint code { display: block; margin-top: 8px; font-size: var(--fs-1); color: var(--text); overflow-wrap: anywhere; }
+.foot { margin-top: 40px; color: var(--text-4); font-size: var(--fs-1); }
 @media (max-width: 860px) {
   body.login { grid-template-columns: 1fr; }
   .hero { display: none; }

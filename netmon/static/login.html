@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>NetMon · Sign in</title>
-<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/ui.css">
 <link rel="stylesheet" href="/static/login.css">
 </head>
 <body class="login">
 <section class="hero" aria-hidden="true">
-  <svg class="mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice">
+  <svg class="mesh" aria-hidden="true" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice">
     <g class="links">
       <path d="M300 160 L150 300 M300 160 L450 300 M300 160 L300 300 M150 300 L90 440 M150 300 L210 440 M300 300 L270 440 M300 300 L330 440 M450 300 L390 440 M450 300 L510 440 M150 300 L300 300 L450 300"/>
     </g>
@@ -22,15 +22,14 @@
       <circle cx="300" cy="160" r="7"/><circle cx="150" cy="300" r="5"/><circle cx="300" cy="300" r="5"/><circle cx="450" cy="300" r="5"/>
       <circle cx="90" cy="440" r="4"/><circle cx="210" cy="440" r="4"/><circle cx="270" cy="440" r="4"/><circle cx="330" cy="440" r="4"/><circle cx="390" cy="440" r="4"/><circle cx="510" cy="440" r="4"/>
     </g>
-    <circle class="ping" cx="300" cy="160" r="7"/>
   </svg>
   <div class="hero-copy">
-    <span class="eyebrow">Network operations</span>
-    <p>Every switch, every port, every link. Read-only SNMPv3, confirmed before it alarms.</p>
+    <h2>Every switch, every port, every link.</h2>
+    <p>Read-only SNMPv3, confirmed before it alarms.</p>
   </div>
 </section>
 <main class="box">
-  <div class="brand"><span class="mark" id="brandLogo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M11 6.9 6.1 16M13 6.9l4.9 9.1M7.2 18h9.6"/></svg></span><span id="brandName">NetMon</span></div>
+  <div class="brand"><span class="mark" id="brandLogo"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M11 6.9 6.1 16M13 6.9l4.9 9.1M7.2 18h9.6"/></svg></span><span id="brandName">NetMon</span></div>
   <h1>Sign in</h1>
   <p class="sub" id="brandSub">Building network monitor</p>
   <form id="f" autocomplete="on">

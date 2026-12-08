@@ -338,7 +338,7 @@ netmon/
   app.py         web server, REST API, WebSocket live updates
   static/        web interface: ui.css (design system), shell.js (sidebar, top bar, Ctrl K search),
                  command.css + app.js (command center), ops.* (Problems / Latest data / Verify),
-                 fonts/ (Geist, SIL OFL), vis-network bundled for offline use
+                 fonts/ (Host Grotesk, Atkinson Hyperlegible Mono; SIL OFL), vis-network bundled for offline use
 tests/           python -m pytest
 docs/            Cisco config guide, screenshots
 deploy/          hardened systemd service (database password via LoadCredential)
