@@ -61,7 +61,7 @@
   };
   const ago = (ts) => ts ? `${fmtDur(Date.now() / 1000 - ts)} ago` : "—";
   const model = (d) => { const m = (d.sysdescr || "").match(/\(([^)]+)\)/); return m ? m[1] : ""; };
-  const patchText = (p) => p.patch ? `${p.patch.panel}/${p.patch.panel_port}${p.patch.location ? " · " + p.patch.location : ""}` : "";
+  const patchText = (p) => p.patch ? `${p.patch.panel}/${p.patch.panel_port}${p.patch.location ? ", " + p.patch.location : ""}` : "";
 
   // ------------------------------------------------------------------ helpers
   const linkPortSet = () => {
@@ -116,6 +116,7 @@
       surface: css("--surface"), surface2: css("--surface-2"), line: css("--line-2"), line3: css("--line-3"),
       text: css("--text"), text2: css("--text-2"), text3: css("--text-3"), text4: css("--text-4"),
       ok: css("--ok"), warn: css("--warn"), crit: css("--crit"), unk: css("--unk"), accent: css("--accent"),
+      critFill: css("--crit-fill"), onCrit: css("--on-crit"), cool: css("--cool"),
       font: css("--font"), mono: css("--mono"), light: document.documentElement.dataset.theme === "light",
     };
   };
@@ -145,12 +146,10 @@
       drawNode() {
         const x0 = x - w / 2, y0 = y - h / 2;
         ctx.save();
-        if (down || selected || hover) { ctx.shadowColor = down ? alpha(COLORS.crit, .45) : "rgba(0,0,0,.25)"; ctx.shadowBlur = down ? 18 : 10; }
         rrect(ctx, x0, y0, w, h, 6);
-        ctx.fillStyle = down ? (COLORS.light ? "#fff1f2" : "#2a1014") : COLORS.surface2;
+        ctx.fillStyle = down ? COLORS.critFill : COLORS.surface2;
         ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.lineWidth = selected ? 2 : 1;
+        ctx.lineWidth = selected || down ? 2 : 1;
         ctx.strokeStyle = selected ? COLORS.accent : down ? COLORS.crit : hover ? COLORS.line3 : COLORS.line;
         ctx.stroke();
         // status rail
@@ -160,7 +159,7 @@
         ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
         ctx.fillStyle = COLORS.text; ctx.font = `600 ${core ? 13 : 12}px ${COLORS.font}`;
         ctx.fillText(d.name, x0 + 17, y0 + (core ? 20 : 18));
-        ctx.fillStyle = COLORS.text3; ctx.font = `400 10.5px ${COLORS.mono}`;
+        ctx.fillStyle = COLORS.cool; ctx.font = `400 10.5px ${COLORS.mono}`;
         ctx.fillText(d.host, x0 + 17, y0 + (core ? 35 : 32));
         // ports-up gauge along the bottom edge
         if (d.ports_total && d.last_poll) {
@@ -171,7 +170,7 @@
         // alarm badge
         if (nAl) {
           ctx.fillStyle = COLORS.crit; ctx.beginPath(); ctx.arc(x0 + w - 2, y0 + 2, 8, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#fff"; ctx.font = `600 10px ${COLORS.mono}`; ctx.textAlign = "center"; ctx.fillText(String(nAl), x0 + w - 2, y0 + 5.5);
+          ctx.fillStyle = COLORS.onCrit; ctx.font = `600 10px ${COLORS.mono}`; ctx.textAlign = "center"; ctx.fillText(String(nAl), x0 + w - 2, y0 + 5.5);
         }
         ctx.restore();
       },
@@ -218,7 +217,7 @@
     const acc = devs.filter((d) => d.role !== "core" && d.role !== "distribution");
     const ROW = 56, FLOOR_GAP = 50, COL = 330, SUBCOL = 190, MAX_ROWS = 10;
     cores.forEach((d, i) => { pos[d.name] = { x: 0, y: (i - (cores.length - 1) / 2) * 76 }; });
-    if (cores.length) floorLabels.push({ text: "CORE", x: 0, y: -((cores.length - 1) / 2) * 76 - 40, align: "center" });
+    if (cores.length) floorLabels.push({ text: "Core", x: 0, y: -((cores.length - 1) / 2) * 76 - 40, align: "center" });
     const half = Math.ceil(dists.length / 2);
     [dists.slice(0, half), dists.slice(half)].forEach((list, side) => list.forEach((d, i) => {
       pos[d.name] = { x: (side ? 1 : -1) * 170, y: (i - (list.length - 1) / 2) * 76 };
@@ -248,7 +247,7 @@
         col.forEach((g) => {
           const y0 = y;
           g.list.forEach((d) => { pos[d.name] = { x, y }; y += ROW; });
-          floorLabels.push({ text: `FLOOR ${g.f}`, x, y: y0 - 33, align: "center" });
+          floorLabels.push({ text: `Floor ${g.f}`, x, y: y0 - 33, align: "center" });
           y += FLOOR_GAP;
         });
       });
@@ -260,11 +259,11 @@
     const alarms = [...S.alarms.values()].filter((a) => a.device === d.name).length;
     const h = healthSummary(d);
     return [
-      `${d.name}  ·  ${d.host}`,
+      `${d.name}, ${d.host}`,
       model(d) && `Model ${model(d)}`,
-      `Status ${d.status.toUpperCase()}`,
+      `Status: ${d.status}`,
       `Ports up ${d.ports_up}/${d.ports_total}`,
-      h.cpu != null && `CPU ${Math.round(h.cpu)}%  ·  Temp ${h.temp ?? "—"}°C`,
+      h.cpu != null && `CPU ${Math.round(h.cpu)}%, Temp ${h.temp ?? "—"}°C`,
       alarms && `Active alarms ${alarms}`,
       d.uptime && `Uptime ${fmtDur(d.uptime)}`,
       "Click to inspect",
@@ -310,7 +309,7 @@
         color: { color: down ? COLORS.crit : unk ? COLORS.unk : COLORS.ok, opacity: down ? 1 : unk ? 0.5 : 0.38, highlight: COLORS.accent, hover: COLORS.accent },
         width: down ? 3.5 : l.speed >= 10000 ? 1.8 : 1.1,
         dashes: unk ? [4, 4] : false,
-        title: `${l.a_device} ${l.a_port}  ⇄  ${l.b_device} ${l.b_port}\nSpeed ${fmtSpeed(l.speed)}\nStatus ${l.status.toUpperCase()}`,
+        title: `${l.a_device} ${l.a_port}  ⇄  ${l.b_device} ${l.b_port}\nSpeed ${fmtSpeed(l.speed)}\nStatus: ${l.status}`,
         _down: down,
       };
     });
@@ -322,10 +321,10 @@
 
   network.on("afterDrawing", (ctx) => {
     ctx.save();
-    ctx.font = `500 10.5px ${COLORS.mono}`;
+    ctx.font = `500 12px ${COLORS.font}`;
     ctx.fillStyle = COLORS.text3;
     ctx.textBaseline = "middle";
-    for (const f of floorLabels) { ctx.textAlign = f.align || "center"; ctx.fillText(f.text.split("").join(String.fromCharCode(8202)), f.x, f.y); }
+    for (const f of floorLabels) { ctx.textAlign = f.align || "center"; ctx.fillText(f.text, f.x, f.y); }
     ctx.restore();
   });
   network.on("click", (p) => { if (p.nodes.length) openDrawer(p.nodes[0]); });
@@ -361,7 +360,7 @@
     $("stAlarmBox").classList.toggle("warnonly", n > 0 && crit === 0);
     $("ladder").innerHTML = LEVELS.map((l) => { const c = levels.filter((x) => x === l).length;
       return `<span class="${c ? "on" : ""}" style="--c:var(--sev-${l})" title="${LEVEL_LABEL[l]}: ${c}"></span>`; }).join("");
-    $("ladderTxt").textContent = n ? LEVELS.map((l) => [l, levels.filter((x) => x === l).length]).filter(([, c]) => c).map(([l, c]) => `${c} ${LEVEL_LABEL[l].toLowerCase()}`).join(" · ") : "none open";
+    $("ladderTxt").textContent = n ? LEVELS.map((l) => [l, levels.filter((x) => x === l).length]).filter(([, c]) => c).map(([l, c]) => `${c} ${LEVEL_LABEL[l].toLowerCase()}`).join(", ") : "none open";
     $("alarmCount").textContent = n;
     $("alarmCount").classList.toggle("hot", crit > 0);
     document.title = n ? `(${n}) ${crit ? "● " : ""}${brandName}` : brandName;
@@ -400,7 +399,7 @@
     $("vEyebrow").textContent = hard ? "Incident" : n && worst !== "information" ? "Degraded" : "Operational";
     $("vTitle").textContent = hard ? `${incidents} incident${incidents > 1 ? "s" : ""} need${incidents > 1 ? "" : "s"} attention`
       : n && worst !== "information" ? `Operational, ${n} warning${n > 1 ? "s" : ""}` : "All systems operational";
-    $("vSub").textContent = `${devs.length} switches · ${S.links.length} uplinks · oldest reading ${isFinite(oldest) ? ago(oldest) : "—"}${stale ? ` · ${stale} without fresh data` : ""}`;
+    $("vSub").textContent = `${devs.length} switches, ${S.links.length} uplinks, oldest reading ${isFinite(oldest) ? ago(oldest) : "—"}${stale ? `, ${stale} without fresh data` : ""}`;
   }
   const every = (s) => (s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`);
   function renderSources() {
@@ -442,10 +441,10 @@
         const l = levelOf(a);
         return `
         <div class="inc ${a.acked_by ? "acked" : ""}" style="--c:var(--sev-${l})" data-dev="${esc(a.device)}" data-port="${esc(a.port || "")}" tabindex="0">
-          <div class="inc-top"><span class="sev ${l}">${LEVEL_LABEL[l]}</span><span class="inc-dev">${esc(a.device)}${a.port ? ` · ${esc(a.port)}` : ""}</span>${a.maint ? `<span class="tag" title="Raised during a maintenance window: no sound, no email/Teams">MAINTENANCE</span>` : ""}</div>
+          <div class="inc-top"><span class="sev ${l}">${LEVEL_LABEL[l]}</span><span class="inc-dev">${esc(a.device)}${a.port ? `, ${esc(a.port)}` : ""}</span>${a.maint ? `<span class="tag" title="Raised during a maintenance window: no sound, no email/Teams">Maintenance</span>` : ""}</div>
           <div class="dur" data-since="${a.raised_ts}" title="Open for">${fmtDur(Date.now() / 1000 - a.raised_ts)}</div>
           <div class="inc-msg">${esc(a.message)}</div>
-          <div class="inc-meta">Since ${fmtTime(a.raised_ts)}${a._acking ? " · acknowledging…" : a.acked_by ? ` · acknowledged by <b>${esc(a.acked_by)}</b>` : ""}</div>
+          <div class="inc-meta">Since ${fmtTime(a.raised_ts)}${a._acking ? ", acknowledging…" : a.acked_by ? `, acknowledged by <b>${esc(a.acked_by)}</b>` : ""}</div>
           ${a.acked_by || !isAdmin() ? "" : `<div class="inc-act"><button class="btn sm" data-ack="${a.id}">${I("check", "sm")}Acknowledge</button></div>`}
         </div>`;
       }).join("");
@@ -479,7 +478,7 @@
     const un = [...S.alarms.values()].filter((a) => !a.acked_by && !a.maint && a.severity === "critical").sort((a, b) => b.raised_ts - a.raised_ts);
     $("banner").hidden = !un.length;
     if (un.length) {
-      $("bannerText").textContent = `${un[0].message}${un.length > 1 ? `   ·   +${un.length - 1} more` : ""}`;
+      $("bannerText").textContent = `${un[0].message}${un.length > 1 ? `, +${un.length - 1} more` : ""}`;
       $("bannerAck").textContent = un.length > 1 ? "Acknowledge all" : "Acknowledge";
       $("bannerAck").disabled = false;
       $("bannerAck").onclick = (e) => doAck(un.map((a) => a.id), e.currentTarget);
@@ -559,7 +558,7 @@
     $("fleetCount").textContent = `${devs.length} of ${all.length} switches`;
     const groups = new Map();
     for (const d of devs) {
-      const k = d.role === "core" ? "Core · server room" : d.role === "distribution" ? "Distribution" : `Floor ${d.floor}`;
+      const k = d.role === "core" ? "Core, server room" : d.role === "distribution" ? "Distribution" : `Floor ${d.floor}`;
       const order = d.role === "core" ? -2 : d.role === "distribution" ? -1 : d.floor;
       if (!groups.has(k)) groups.set(k, { order, list: [] });
       groups.get(k).list.push(d);
@@ -580,7 +579,7 @@
         return `
         <div class="fl-row ${d.status}" data-dev="${esc(d.name)}" tabindex="0" role="button" aria-label="${esc(d.name)}: ${esc(st.t)}">
           <div class="fl-name"><span class="sdot ${d.stale ? "unknown" : d.status}"></span><span class="names"><b>${esc(d.name)}</b><span>${esc(d.host)}</span></span></div>
-          <div class="fl-state"><span class="s ${st.cls === "bad" ? "bad" : st.cls === "warn" ? "stale" : ""}">${esc(st.t)}</span><span class="x ${al || h.fanState !== "ok" || h.psuState !== "ok" ? "hot" : ""}">${esc(extra.join(" · ") || " ")}</span></div>
+          <div class="fl-state"><span class="s ${st.cls === "bad" ? "bad" : st.cls === "warn" ? "stale" : ""}">${esc(st.t)}</span><span class="x ${al || h.fanState !== "ok" || h.psuState !== "ok" ? "hot" : ""}">${esc(extra.join(", ") || " ")}</span></div>
           <div class="mini" title="${ports.length} ports">${ports.map((p) => `<i class="${portClass(d, p, akeys)}"></i>`).join("")}</div>
           <div class="fl-metric">${h.cpu != null ? meter(h.cpu, t.cpu_percent || 90) : "—"}</div>
           <div class="fl-metric ${h.temp != null && h.tempState !== "ok" ? "hot" : ""}">${h.temp != null ? `${h.temp}°C` : "—"}</div>
@@ -666,8 +665,8 @@
     if (box.hidden) return;
     const live = new Map(d.ports.map((p) => [p.name, p]));
     $("dVlansSub").textContent = `${sv.vlans.length} VLAN${sv.vlans.length > 1 ? "s" : ""}` +
-      (sv.undescribed ? ` · ${sv.undescribed} not in the VLAN list` : "") +
-      (S.vlanFilter != null ? ` · port list below: VLAN ${S.vlanFilter} only (click it again for all)` : " · click a VLAN to list its ports");
+      (sv.undescribed ? `, ${sv.undescribed} not in the VLAN list` : "") +
+      (S.vlanFilter != null ? `, port list below: VLAN ${S.vlanFilter} only (click it again for all)` : ", click a VLAN to list its ports");
     $("dVlansBody").innerHTML = sv.vlans.map((v) => {
       const ps = v.ports.map((n) => live.get(n)).filter(Boolean);
       const up = ps.filter((p) => p.oper === "up").length;
@@ -697,7 +696,7 @@
     const akeys = alarmKeys(), lp = linkPortSet();
     $("dStatus").className = `sdot ${d.status}`;
     $("dName").textContent = d.name;
-    $("dSub").textContent = [d.host, model(d), d.role === "core" ? "Core" : d.role === "distribution" ? "Distribution" : `Floor ${d.floor}`, d.sysdescr && d.sysdescr.split(",")[0]].filter(Boolean).join("  ·  ") || "Waiting for first poll…";
+    $("dSub").textContent = [d.host, model(d), d.role === "core" ? "Core" : d.role === "distribution" ? "Distribution" : `Floor ${d.floor}`, d.sysdescr && d.sysdescr.split(",")[0]].filter(Boolean).join(", ") || "Waiting for first poll…";
     $("dPoll").hidden = !isAdmin();
     const focus = S.selPort ? d.ports.find((p) => p.name === S.selPort) : null;
     // a selected port gets its own view: only that port, no table of every port
@@ -707,7 +706,7 @@
     renderSwitchVlans(d, !!focus);
     const h = healthSummary(d);
     const chip = (k, v, cls = "") => `<div class="vital ${cls}" title="${esc(k)}: ${esc(v)}"><span>${k}</span><b>${esc(v)}</b></div>`;
-    const stTxt = { ok: "OK", warn: "WARNING", bad: "FAILED", na: "—" };
+    const stTxt = { ok: "OK", warn: "Warning", bad: "Failed", na: "—" };
     $("dInfo").innerHTML = [
       chip("IP", d.host), chip("Floor", d.role === "core" ? "Core" : d.floor),
       chip("Ports up", `${d.ports_up}/${d.ports_total}`), chip("Uptime", d.uptime ? fmtDur(d.uptime) : "—"),
@@ -718,13 +717,13 @@
       h.psus ? chip("Power", stTxt[h.psuState], h.psuState !== "ok" ? "err" : "") : "",
       h.poe ? chip("PoE", `${Math.round(h.poe.used_w)} / ${Math.round(h.poe.budget_w)} W`, 100 * h.poe.used_w / h.poe.budget_w >= (S.thresholds.poe_budget_percent || 90) ? "err" : "") : "",
       d.info && d.info.location ? chip("Location", d.info.location) : "",
-      d.ping ? chip("Ping", d.ping.loss >= 100 ? "no reply" : `${d.ping.rtt != null ? d.ping.rtt + " ms" : "OK"}${d.ping.loss ? ` · ${d.ping.loss}% loss` : ""}`, d.ping.loss ? "err" : "") : "",
+      d.ping ? chip("Ping", d.ping.loss >= 100 ? "no reply" : `${d.ping.rtt != null ? d.ping.rtt + " ms" : "OK"}${d.ping.loss ? `, ${d.ping.loss}% loss` : ""}`, d.ping.loss ? "err" : "") : "",
       chip("Verified", ago(d.last_verified), d.stale ? "err" : ""),
       chip("Full refresh", ago(d.last_poll)),
       d.pending ? chip("Confirming", `${d.pending} port change${d.pending > 1 ? "s" : ""}`) : "",
-      d.maintenance ? chip("Maintenance", `until ${fmtTime(d.maintenance.end_ts)}${d.maintenance.reason ? ` · ${d.maintenance.reason}` : ""}`, "wide") : "",
-      d.config && d.config.changed_ts ? chip("Config changed", `${ago(d.config.changed_ts)}${d.config.by ? ` by ${d.config.by}` : ""}${d.config.unsaved ? " · NOT SAVED" : ""}`, d.config.unsaved ? "err" : "") : "",
-      d.stp ? chip("STP changes", `${d.stp.changes}${d.stp.since_s != null ? ` · last ${fmtDur(d.stp.since_s)} ago` : ""}`) : "",
+      d.maintenance ? chip("Maintenance", `until ${fmtTime(d.maintenance.end_ts)}${d.maintenance.reason ? `, ${d.maintenance.reason}` : ""}`, "wide") : "",
+      d.config && d.config.changed_ts ? chip("Config changed", `${ago(d.config.changed_ts)}${d.config.by ? ` by ${d.config.by}` : ""}${d.config.unsaved ? ", not saved" : ""}`, d.config.unsaved ? "err" : "") : "",
+      d.stp ? chip("STP changes", `${d.stp.changes}${d.stp.since_s != null ? `, last ${fmtDur(d.stp.since_s)} ago` : ""}`) : "",
       d.last_error ? chip("Error", d.last_error, "err wide") : "",
     ].join("");
 
@@ -759,11 +758,11 @@
     });
     $("pBody").innerHTML = rows.map((p) => {
       const c = portClass(d, p, akeys);
-      const pill = { up: "Up", down: p.never_used ? "Down (never used)" : "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
+      const pill = { up: "Up", down: p.never_used ? "Down (never used)" : "Down", alarm: "Down (alarm)", admin: "Shutdown" }[c];
       const warn = S.alarms.size && [...S.alarms.values()].some((a) => a.key.startsWith(`${d.name}|${p.name}|`));
       const hot = p.util != null && p.util >= (S.thresholds.utilization_percent || 80);
       return `<tr class="${c === "alarm" ? "alarm" : warn ? "warnrow" : ""} ${S.selPort === p.name ? "sel" : ""}" data-port="${esc(p.name)}">
-        <td class="mono nowrap"><b>${esc(p.name)}</b>${lp.has(`${d.name}|${p.name}`) ? `<span class="tag accent">UPLINK</span>` : ""}</td>
+        <td class="mono nowrap"><b>${esc(p.name)}</b>${lp.has(`${d.name}|${p.name}`) ? `<span class="tag accent">Uplink</span>` : ""}</td>
         <td class="desc">${p.alias ? esc(p.alias) : `<span class="muted">—</span>`}</td>
         <td><span class="pill ${c}">${pill}</span></td>
         <td class="mono nowrap">${vlanCell(p)}</td>
@@ -787,14 +786,14 @@
 
   function renderPortView(d, p, akeys) {
     const c = portClass(d, p, akeys);
-    const pill = { up: "Up", down: p.never_used ? "Down (never used)" : "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
+    const pill = { up: "Up", down: p.never_used ? "Down (never used)" : "Down", alarm: "Down (alarm)", admin: "Shutdown" }[c];
     $("pvTitle").textContent = `${d.name} ${p.name}`;
     $("pvPill").innerHTML = `<span class="pill ${c}">${pill}</span>`;
     $("pvDesc").textContent = p.alias || "no description";
     const mine = [...S.alarms.values()].filter((a) => a.device === d.name && (a.port === p.name || (a.also || []).includes(`${d.name}|${p.name}`)));
     $("pvAlarm").hidden = !mine.length;
     $("pvAlarm").innerHTML = mine.map((a) => `<div class="${a.severity}"><b>${esc(a.message)}</b>
-      <span class="muted"> · since ${fmtTime(a.raised_ts)} (<span class="dur" data-since="${a.raised_ts}">${fmtDur(Date.now() / 1000 - a.raised_ts)}</span>)${a.acked_by ? ` · acknowledged by ${esc(a.acked_by)}` : ""}</span></div>`).join("");
+      <span class="muted">, since ${fmtTime(a.raised_ts)} (<span class="dur" data-since="${a.raised_ts}">${fmtDur(Date.now() / 1000 - a.raised_ts)}</span>)${a.acked_by ? `, acknowledged by ${esc(a.acked_by)}` : ""}</span></div>`).join("");
     const up = p.oper === "up";
     const f = (k, v, cls = "") => `<div class="pv-f ${cls}"><span>${k}</span><b>${v}</b></div>`;
     const errs = p.in_errors + p.out_errors;
@@ -826,7 +825,7 @@
     const v = vlanInfo(p.vlan);
     if (!v) return esc(p.vlan);
     if (!v.described) return `${esc(p.vlan)} <span class="muted">(not in the VLAN list)</span>`;
-    return `${esc(p.vlan)} · ${esc(v.name)}${v.network ? ` <span class="muted mono">${esc(v.network)}${v.gateway ? ` gw ${esc(v.gateway)}` : ""}</span>` : ""}`;
+    return `${esc(p.vlan)}, ${esc(v.name)}${v.network ? ` <span class="muted mono">${esc(v.network)}${v.gateway ? ` gw ${esc(v.gateway)}` : ""}</span>` : ""}`;
   }
   async function loadPortEvents() {
     const d = S.devices.get(S.openDev);
@@ -859,7 +858,7 @@
     $("dStatus").className = "sdot up";
     $("portView").hidden = true; $("pvEvents").hidden = true; $("pTable").hidden = false; $("dVlans").hidden = true;
     $("dName").textContent = pnl.name;
-    $("dSub").textContent = `Patch panel · serves ${pnl.switches.join(", ")}`;
+    $("dSub").textContent = `Patch panel, serves ${pnl.switches.join(", ")}`;
     $("dPoll").hidden = true;
     $("pTools").hidden = true;
     $("chartBox").hidden = true;
@@ -878,7 +877,7 @@
     $("pBody").innerHTML = pnl.entries.map((e) => {
       const [d, p] = swPort(e);
       const c = d && p ? portClass(d, p, akeys) : "down";
-      const pill = { up: "Up", down: p && p.never_used ? "Down (never used)" : "Down", alarm: "DOWN · ALARM", admin: "Shutdown" }[c];
+      const pill = { up: "Up", down: p && p.never_used ? "Down (never used)" : "Down", alarm: "Down (alarm)", admin: "Shutdown" }[c];
       return `<tr class="${c === "alarm" ? "alarm" : ""} ${S.selPort === String(e.panel_port) ? "sel" : ""}" data-pp="${e.panel_port}" data-sw="${esc(e.switch)}" data-swp="${esc(e.switch_port)}">
         <td class="mono"><b>${e.panel_port}</b></td><td>${esc(e.location || "—")}</td>
         <td>${esc(e.switch || "—")}</td><td class="mono">${esc(e.switch_port || "—")}</td>
@@ -899,17 +898,17 @@
       if (!en) { tip.innerHTML = `<b>Port ${esc(el.dataset.pp)}</b>not cabled`; tip.hidden = false; }
       else {
         d = S.devices.get(en.switch); p = d && d.ports.find((x) => x.name === en.switch_port);
-        tip.innerHTML = `<b>Panel port ${en.panel_port} → ${esc(en.switch)} ${esc(en.switch_port)}</b>${esc(en.location || "")}${p ? `<br>${esc(p.alias || "")} · ${esc(p.oper.toUpperCase())}` : ""}`;
+        tip.innerHTML = `<b>Panel port ${en.panel_port} → ${esc(en.switch)} ${esc(en.switch_port)}</b>${esc(en.location || "")}${p ? `<br>${esc(p.alias || "")}, ${esc(p.oper.toUpperCase())}` : ""}`;
         tip.hidden = false;
       }
     } else {
       d = S.devices.get(S.openDev);
       p = d && d.ports.find((x) => x.name === el.dataset.port);
       if (!p) return;
-      tip.innerHTML = `<b>${esc(p.name)} — ${esc(p.oper.toUpperCase())}${p.admin !== "up" ? " (shutdown)" : ""}</b>
+      tip.innerHTML = `<b>${esc(p.name)} — ${esc(p.oper)}${p.admin !== "up" ? " (shutdown)" : ""}</b>
         ${p.alias ? esc(p.alias) + "<br>" : ""}${p.patch ? esc(patchText(p)) + "<br>" : ""}
-        ${p.trunk ? "Trunk" : p.vlan != null ? "VLAN " + esc(p.vlan) + (vlanName(p.vlan) ? " " + esc(vlanName(p.vlan)) : "") : ""} ${p.oper === "up" ? "· " + fmtSpeed(p.speed) : ""}
-        ${p.oper === "up" ? `<br>In ${fmtBps(p.in_bps)} · Out ${fmtBps(p.out_bps)}` : ""}${p.poe_w ? `<br>PoE ${p.poe_w} W` : ""}${p.crc || p.in_errors + p.out_errors ? `<br>CRC ${p.crc || 0} · errors ${p.in_errors + p.out_errors}` : ""}
+        ${p.trunk ? "Trunk" : p.vlan != null ? "VLAN " + esc(p.vlan) + (vlanName(p.vlan) ? " " + esc(vlanName(p.vlan)) : "") : ""}${p.oper === "up" ? ", " + fmtSpeed(p.speed) : ""}
+        ${p.oper === "up" ? `<br>In ${fmtBps(p.in_bps)}, Out ${fmtBps(p.out_bps)}` : ""}${p.poe_w ? `<br>PoE ${p.poe_w} W` : ""}${p.crc || p.in_errors + p.out_errors ? `<br>CRC ${p.crc || 0}, errors ${p.in_errors + p.out_errors}` : ""}
         ${p.neighbor ? `<br>→ ${esc(p.neighbor.device)} ${esc(p.neighbor.port)}` : ""}`;
       tip.hidden = false;
     }
@@ -948,7 +947,7 @@
     if (!p) return;
     $("chartBox").hidden = false;
     $("chartTitle").textContent = `${d.name} ${p.name}`;
-    $("chartSub").textContent = [p.alias, patchText(p), p.speed ? fmtSpeed(p.speed) : ""].filter(Boolean).join(" · ");
+    $("chartSub").textContent = [p.alias, patchText(p), p.speed ? fmtSpeed(p.speed) : ""].filter(Boolean).join(", ");
     $("chart").innerHTML = `<div class="empty">Loading…</div>`;
     try {
       const h = await api(`/api/history?device=${encodeURIComponent(d.name)}&port=${encodeURIComponent(p.name)}&range=${S.chartRange}`);
@@ -984,14 +983,14 @@
       <line id="cx" class="cursor" y1="${T}" y2="${H - B}" x1="-10" x2="-10"/>
     </svg>
     <div class="chart-legend"><span><i class="lg-in"></i>In (avg)</span><span><i class="lg-out"></i>Out (avg)</span>
-      <span class="muted">Peak ${fmtBps(peak)}${speedMbps ? ` · ${(100 * peak / (speedMbps * 1e6)).toFixed(1)}% of ${fmtSpeed(speedMbps)}` : ""}</span><span id="cval" class="muted"></span></div>`;
+      <span class="muted">Peak ${fmtBps(peak)}${speedMbps ? `, ${(100 * peak / (speedMbps * 1e6)).toFixed(1)}% of ${fmtSpeed(speedMbps)}` : ""}</span><span id="cval" class="muted"></span></div>`;
     const svg = el.querySelector("svg");
     svg.addEventListener("mousemove", (ev) => {
       const r = svg.getBoundingClientRect();
       const t = t0 + (t1 - t0) * (((ev.clientX - r.left) / r.width * W) - L) / (W - L - R);
       let best = points[0]; for (const p of points) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
       const cx = svg.querySelector("#cx"); cx.setAttribute("x1", x(best[0])); cx.setAttribute("x2", x(best[0]));
-      $("cval").textContent = `${fmtTime(best[0])} · in ${fmtBps(best[1])} · out ${fmtBps(best[2])} · peak ${fmtBps(Math.max(best[3], best[4]))}`;
+      $("cval").textContent = `${fmtTime(best[0])}, in ${fmtBps(best[1])}, out ${fmtBps(best[2])}, peak ${fmtBps(Math.max(best[3], best[4]))}`;
     });
   }
 
@@ -1042,13 +1041,13 @@
       if (!s) return r.reachable === false
         ? `<span class="pill alarm">Not scanned</span> <span class="muted small">the switch does not answer SNMP, see Device health</span>`
         : `<span class="muted">not scanned yet</span>`;
-      const ipTxt = s.arp ? ` · ${s.arp} IPs (ARP)` : "";
+      const ipTxt = s.arp ? `, ${s.arp} IPs (ARP)` : "";
       if (s.error) return `<span class="pill alarm" title="${esc(s.error)}">Failed</span> <span class="muted small">${esc(s.error)}</span>`;
-      if (s.notes && s.notes.length) return `<span class="pill warnp">Partial</span> <span class="muted small">${esc(s.notes.join(" · "))}</span>`;
-      return `<span class="pill up">OK</span> <span class="muted small">${s.table} in table${s.vlans != null ? ` · ${s.vlans} VLANs` : ""}${ipTxt} · ${ago(s.ts)}</span>`;
+      if (s.notes && s.notes.length) return `<span class="pill warnp">Partial</span> <span class="muted small">${esc(s.notes.join(", "))}</span>`;
+      return `<span class="pill up">OK</span> <span class="muted small">${s.table} in table${s.vlans != null ? `, ${s.vlans} VLANs` : ""}${ipTxt}, ${ago(s.ts)}</span>`;
     };
     $("swMacTable").innerHTML = `<thead><tr><th>Switch</th><th class="num">Devices now</th><th class="num">Seen in total</th><th class="num">Ports</th><th>Last MAC table scan</th></tr></thead><tbody>` +
-      rows.map((r) => `<tr data-macdev="${esc(r.device)}" class="clickable"><td><b>${esc(r.device)}</b>${r.is_core ? ` <span class="tag">CORE</span>` : ""} <span class="muted small">${esc(r.host)}</span></td>
+      rows.map((r) => `<tr data-macdev="${esc(r.device)}" class="clickable"><td><b>${esc(r.device)}</b>${r.is_core ? ` <span class="tag">Core</span>` : ""} <span class="muted small">${esc(r.host)}</span></td>
         <td class="num">${r.active}</td><td class="num">${r.total}</td><td class="num">${r.ports}</td><td>${scanTxt(r.scan, r)}</td></tr>`).join("") + "</tbody>";
   }
   $("swMacTable").addEventListener("click", async (e) => {
@@ -1113,7 +1112,7 @@
       cell("Average memory", avg("mem") == null ? "—" : `${Math.round(avg("mem"))}%`) +
       cell("Hardware failures", hw, hw ? "bad" : "") + cell("Temperature warnings", hot, hot ? "warn" : "") +
       cell("PoE in use", poe[1] ? `${Math.round(poe[0])} / ${Math.round(poe[1])} W` : "—");
-    $("healthNote").textContent = `Warnings at CPU ${t.cpu_percent}% · memory ${t.memory_percent}% · PoE ${t.poe_budget_percent}% of budget`;
+    $("healthNote").textContent = `Warnings at CPU ${t.cpu_percent}%, memory ${t.memory_percent}%, PoE ${t.poe_budget_percent}% of budget`;
   }
   $("healthTable").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-dev]"); if (tr) openDrawer(tr.dataset.dev); });
 
@@ -1123,7 +1122,7 @@
     const rows = await api("/api/compliance").catch(() => []);
     const icon = { pass: `<i class="ck pass"></i>`, warn: `<i class="ck warn"></i>`, fail: `<i class="ck fail"></i>`, unknown: `<i class="ck"></i>` };
     const word = { pass: "Pass", warn: "Warning", fail: "Failed", unknown: "Not checked" };
-    const ic = (c) => `<span class="cico" title="${esc(c.title)}: ${word[c.status]}${c.detail ? " – " + esc(c.detail) : ""}">${icon[c.status]}</span>`;
+    const ic = (c) => `<span class="cico" title="${esc(c.title)}: ${word[c.status]}${c.detail ? ": " + esc(c.detail) : ""}">${icon[c.status]}</span>`;
     $("compLegend").innerHTML = Object.keys(icon).map((k) => `<span>${icon[k]} ${word[k]}</span>`).join("") + `<span class="muted">Hover an icon for the check name</span>`;
     $("compTable").innerHTML = `<thead><tr><th>Switch</th><th class="num">Score</th><th class="num">Failed</th><th class="num">Warnings</th><th>Checks</th></tr></thead><tbody>` +
       rows.map((r) => `<tr class="comp-row" data-dev="${esc(r.device)}"><td><b>${esc(r.device)}</b> <span class="muted small">${esc(r.host)}</span></td>

@@ -25,3 +25,4 @@ static-ips.csv
 
 # taste-skill build state (Claude Code skill)
 .taste-skill/
+.hallmark/

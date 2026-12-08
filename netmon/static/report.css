@@ -1,23 +1,23 @@
 /* Availability report: a document inside the app on screen, plain black on white when printed. Needs ui.css. */
-.sheet { max-width: 1100px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); padding: 36px 40px 40px; }
-.sheet h1 { font-size: var(--fs-6); font-weight: 600; letter-spacing: -.025em; margin: 0; }
-.sheet h2 { font-size: var(--fs-0); font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); margin: 36px 0 10px; }
-.sheet .period { color: var(--text-3); margin: 6px 0 24px; font-family: var(--mono); font-size: var(--fs-1); }
+.sheet { max-width: 1100px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); padding: 40px 40px 40px; }
+.sheet h1 { font-size: var(--fs-7); font-weight: 500; letter-spacing: var(--tracking-display); line-height: 1.05; margin: 0; }
+.sheet h2 { font-size: var(--fs-5); font-weight: 500; letter-spacing: -.015em; color: var(--text); margin: 40px 0 12px; }
+.sheet .period { color: var(--cool); margin: 8px 0 24px; font-family: var(--mono); font-size: var(--fs-1); }
 .sheet .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--r3); overflow: hidden; }
-.sheet .kpi { padding: 14px 18px; border-left: 1px solid var(--line); }
+.sheet .kpi { padding: 16px 20px; border-left: 1px solid var(--line); }
 .sheet .kpi:first-child { border-left: 0; }
-.sheet .kpi .k { font: 500 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
-.sheet .kpi .v { font: 500 var(--fs-6)/1 var(--mono); letter-spacing: -.03em; margin-top: 12px; }
+.sheet .kpi .k { font: 500 var(--fs-1)/1 var(--font); color: var(--text-3); }
+.sheet .kpi .v { font: 400 var(--fs-7)/1 var(--mono); letter-spacing: -.04em; margin-top: 12px; font-variant-numeric: tabular-nums slashed-zero; }
 .sheet .table-wrap { border: 1px solid var(--line); border-radius: var(--r3); overflow: auto; }
 .sheet table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
-.sheet th { text-align: left; font-size: var(--fs-0); font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); padding: 0 12px; height: 34px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--surface-2); }
-.sheet th.num { text-align: right; }
+.sheet th { text-align: left; font-size: var(--fs-1); font-weight: 500; color: var(--text-3); padding: 0 12px; height: 38px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--surface-2); }
+.sheet th.num { text-align: right; font-family: var(--font); }
 .sheet td { padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .sheet tbody tr:last-child td { border-bottom: 0; }
 .sheet td.num { font-family: var(--mono); }
 .sheet .good { color: var(--ok); } .sheet .warn { color: var(--warn); } .sheet .bad { color: var(--crit); font-weight: 600; }
 .sheet .note { color: var(--text-3); font-size: var(--fs-1); margin: 8px 0 0; }
-.sheet .callout { padding: 10px 12px; border-radius: var(--r2); background: var(--warn-soft); color: var(--text-2); }
+.sheet .callout { padding: 12px 12px; border-radius: var(--r2); background: var(--warn-soft); color: var(--text-2); }
 @media (max-width: 760px) {
   .sheet { padding: 20px 16px; }
   .sheet .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -25,8 +25,8 @@
   .sheet .kpi:nth-child(n+3) { border-top: 1px solid var(--line); }
 }
 @media print {
-  :root, :root[data-theme] { --surface: #fff; --surface-2: #f6f6f6; --line: #ddd; --text: #000; --text-2: #222; --text-3: #555; --ok: #0a7a43; --warn: #8a5a00; --crit: #b0001e; --warn-soft: #fff6e0; }
-  body.app { display: block; background: #fff; }
+  :root, :root[data-theme] { --surface: var(--white); --surface-2: var(--print-2); --line: var(--print-line); --text: var(--print-ink); --text-2: var(--print-ink); --text-3: var(--print-muted); --cool: var(--print-ink); --ok: var(--print-ok); --warn: var(--print-warn); --crit: var(--print-bad); --warn-soft: var(--print-warn-soft); }
+  body.app { display: block; background: var(--white); }
   .rail, .bar, .no-print, .wall-exit { display: none !important; }
   main.page { padding: 0; }
   .sheet { border: 0; padding: 0; max-width: none; }

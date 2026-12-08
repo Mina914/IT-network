@@ -21,13 +21,13 @@
       <div class="al ${esc(a.severity)} ${a.acked_by ? "acked" : ""}">
         <div class="m">${esc(a.message)}</div>
         <div class="t"><span>${new Date(a.raised_ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-          <span>${dur(Date.now() / 1000 - a.raised_ts)}${a.acked_by ? ` · ack ${esc(a.acked_by)}` : ""}</span></div>
+          <span>${dur(Date.now() / 1000 - a.raised_ts)}${a.acked_by ? `, ack ${esc(a.acked_by)}` : ""}</span></div>
         ${!a.acked_by && role === "admin" ? `<button data-ack="${a.id}">Acknowledge</button>` : ""}
       </div>`).join("") : `<div class="none">No active alarms. Everything is OK.</div>`;
     const order = { down: 0, warning: 1, unknown: 2, up: 3 };
     $("switches").innerHTML = devs.sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)).map((d) => `
       <div class="sw ${d.status}"><span class="d"></span><span class="n">${esc(d.name)}</span>
-        <span class="x">${d.status === "down" ? (d.error_kind === "auth" ? "SNMP LOGIN REJECTED" : "UNREACHABLE") : d.stale ? "NO FRESH DATA" : `${d.ports_up}/${d.ports_total} ports${d.health && d.health.cpu != null ? ` · CPU ${Math.round(d.health.cpu)}%` : ""}`}</span></div>`).join("");
+        <span class="x">${d.status === "down" ? (d.error_kind === "auth" ? "SNMP login rejected" : "Unreachable") : d.stale ? "No fresh data" : `${d.ports_up}/${d.ports_total} ports${d.health && d.health.cpu != null ? `, CPU ${Math.round(d.health.cpu)}%` : ""}`}</span></div>`).join("");
   }
   $("alarms").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-ack]"); if (!b) return;

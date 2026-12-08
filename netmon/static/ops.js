@@ -57,9 +57,9 @@
         <tr class="${r.status === "RESOLVED" ? "resolved" : ""}">
           <td class="nowrap mono muted">${esc(fmtTime(r.raised_ts))}</td>
           <td><span class="sev ${r.level}">${LABEL[r.level]}</span></td>
-          <td><span class="${r.status === "PROBLEM" ? "st-problem" : "st-resolved"}">${r.status}</span></td>
+          <td><span class="${r.status === "PROBLEM" ? "st-problem" : "st-resolved"}">${r.status === "PROBLEM" ? "Problem" : "Resolved"}</span></td>
           <td class="nowrap"><a href="/#switch=${encodeURIComponent(r.device)}" title="Inspect ${esc(r.device)}">${esc(r.device)}</a></td>
-          <td>${esc(r.message)}${r.maint ? ` <span class="tag" title="Raised during a maintenance window: no sound, no email/Teams">MAINTENANCE</span>` : ""}</td>
+          <td>${esc(r.message)}${r.maint ? ` <span class="tag" title="Raised during a maintenance window: no sound, no email/Teams">Maintenance</span>` : ""}</td>
           <td class="nowrap mono muted">${esc(fmtTime(r.cleared_ts)) || "—"}</td>
           <td class="num">${fmtDur(r.duration)}</td>
           <td class="nowrap">${r.acked_by ? `<span class="acked">${esc(r.acked_by)}</span>` : r.status === "PROBLEM" && role === "admin" ? `<button data-ack="${r.id}">Acknowledge</button>` : `<span class="muted">No</span>`}</td>
@@ -122,9 +122,9 @@
         const old = it.ts && now - it.ts > staleAfter;
         return `<tr>
           <td class="nowrap"><a href="/#switch=${encodeURIComponent(it.device)}">${esc(it.device)}</a></td><td class="muted">${esc(it.group)}</td>
-          <td>${esc(it.item)}${it.raw && it.group === "Interfaces" && typeof it.raw === "number" ? ` <span class="muted">· changed ${esc(ago(it.raw))}</span>` : ""}
+          <td>${esc(it.item)}${it.raw && it.group === "Interfaces" && typeof it.raw === "number" ? ` <span class="muted">(changed ${esc(ago(it.raw))})</span>` : ""}
               ${it.raw && typeof it.raw === "string" ? `<div class="muted">${esc(it.raw)}</div>` : ""}</td>
-          <td class="nowrap mono ${old ? "stale" : "muted"}" title="${esc(fmtTime(it.ts))}${old ? " · no fresh reading" : ""}">${it.ts ? esc(ago(it.ts)) : "—"}${old ? " · stale" : ""}</td>
+          <td class="nowrap mono ${old ? "stale" : "muted"}" title="${esc(fmtTime(it.ts))}${old ? ", no fresh reading" : ""}">${it.ts ? esc(ago(it.ts)) : "—"}${old ? ", stale" : ""}</td>
           <td class="num ${it.ok ? "" : "bad"}">${esc(fmtValue(it))}</td>
           <td>${it.graph ? `<button data-graph="${esc(key)}" data-n="${n}">${open === key ? "Hide" : "Graph"}</button>` : ""}</td>
         </tr>${open === key ? `<tr class="chart-row"><td colspan="6" id="chartCell">Loading…</td></tr>` : ""}`;
@@ -182,13 +182,13 @@
       }
       const tile = (n, k, lvl, extra = "") => `<div class="sev-tile ${n ? "" : "zero"}" style="--c: var(--sev-${lvl})"><div class="k">${k}</div><div class="n">${n}${extra}</div></div>`;
       const acc = v.accuracy == null ? "—" : v.accuracy;
-      $("tiles").innerHTML = `<div class="sev-tile" style="--c: var(${v.differences ? "--warn" : "--ok"})" title="${v.checked} items on ${v.switches} switches"><div class="k">Accuracy · ${v.checked} items</div><div class="n">${acc}${v.accuracy == null ? "" : "%"}</div></div>`
+      $("tiles").innerHTML = `<div class="sev-tile" style="--c: var(${v.differences ? "--warn" : "--ok"})" title="${v.checked} items on ${v.switches} switches"><div class="k">Accuracy over ${v.checked} items</div><div class="n">${acc}${v.accuracy == null ? "" : "%"}</div></div>`
         + tile(v.counts.false_alarm, "False alarms", "high") + tile(v.counts.missed_problem, "Missed problems", "disaster")
         + tile(v.counts.state_differs, "Other differences", "average") + tile(v.counts.missed_restart, "Missed restarts", "warning");
       $("runBtn").disabled = v.running;
       $("runBtn").querySelector("span").textContent = v.running ? "Verifying…" : "Verify now";
       $("runNote").textContent = (v.last_run ? `Last full run ${ago(v.last_run)}` : "Not run yet")
-        + (v.interval ? ` · runs by itself every ${fmtDur(v.interval)}` : "");
+        + (v.interval ? `, runs by itself every ${fmtDur(v.interval)}` : "");
       const res = v.results.filter((r) => !$("onlyBad").checked || !r.ok);
       const diffs = v.results.flatMap((r) => [...r.differences.map((d) => ({ ...d, device: r.device })),
         ...r.changing.map((d) => ({ ...d, device: r.device, kind: "changing" }))]);
@@ -204,7 +204,7 @@
           <td><span class="pill ${r.ok ? "up" : "alarm"}">${r.ok ? "Matches" : "Differs"}</span></td>
           <td class="nowrap muted" title="${esc(fmtTime(r.ts))}">${ago(r.ts)}</td>
           <td>${r.snmp_ok ? "answers" : `<span class="bad">no answer</span>${r.error ? ` <span class="muted">${esc(r.error)}</span>` : ""}`}</td>
-          <td>${r.ping ? (r.ping.loss >= 100 ? `<span class="bad">no reply</span>` : `${r.ping.rtt != null ? r.ping.rtt + " ms" : "OK"}${r.ping.loss ? ` · ${r.ping.loss}% loss` : ""}`) : "—"}</td>
+          <td>${r.ping ? (r.ping.loss >= 100 ? `<span class="bad">no reply</span>` : `${r.ping.rtt != null ? r.ping.rtt + " ms" : "OK"}${r.ping.loss ? `, ${r.ping.loss}% loss` : ""}`) : "—"}</td>
           <td class="num">${r.checked}</td><td class="num ${n ? "bad" : ""}">${n}</td>
           <td>${role === "admin" ? `<button data-dev="${esc(r.device)}">Verify</button>` : ""}</td></tr>`;
       }).join("") : empty(8, v.switches ? "No switch with differences." : "Press Verify now, or wait for the automatic run.", !!v.switches);

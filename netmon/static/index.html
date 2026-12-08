@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>NetMon</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23eceef1'/><g fill='none' stroke='%2308090b' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
-<link rel="preload" href="/static/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2315191c'/><g fill='none' stroke='%23f7b83d' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
+<link rel="preload" href="/static/fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/ui.css">
 <link rel="stylesheet" href="/static/command.css">
 <script src="/static/brand.js"></script>
@@ -16,7 +16,7 @@
 
 <!-- tools that live in the top bar while the dashboard is open -->
 <div class="bar-tools" id="cmdTools">
-  <button id="demoFail" class="btn sm admin-only" hidden title="Break a random uplink for 60 seconds (demo only)"><svg class="ico sm" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span class="lbl">Simulate failure</span></button>
+  <button id="demoFail" class="btn sm admin-only" hidden title="Break a random uplink for 60 seconds (demo only)"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span class="lbl">Simulate failure</span></button>
   <button id="soundBtn" class="btn ghost icon" title="Sound on new alarms" aria-label="Sound on new alarms"></button>
 </div>
 
@@ -35,9 +35,9 @@
       <div class="v-title" id="vTitle">Reading switches…</div>
       <div class="v-sub" id="vSub">Waiting for the first SNMP reading of every switch.</div>
     </div>
-    <div class="kpi" id="kSw"><span class="k">Switches up</span><span class="v" id="stSw">–</span><span class="d" id="stSwD">&nbsp;</span></div>
-    <div class="kpi" id="kLinks"><span class="k">Uplinks up</span><span class="v" id="stLinks">–</span><span class="d" id="stLinksD">&nbsp;</span></div>
-    <div class="kpi" id="kPorts"><span class="k">Ports up</span><span class="v" id="stPorts">–</span><span class="d"><span class="spark" id="stPortsBar"><i></i></span></span></div>
+    <div class="kpi" id="kSw"><span class="k">Switches up</span><span class="v" id="stSw">…</span><span class="d" id="stSwD">&nbsp;</span></div>
+    <div class="kpi" id="kLinks"><span class="k">Uplinks up</span><span class="v" id="stLinks">…</span><span class="d" id="stLinksD">&nbsp;</span></div>
+    <div class="kpi" id="kPorts"><span class="k">Ports up</span><span class="v" id="stPorts">…</span><span class="d"><span class="spark" id="stPortsBar"><i></i></span></span></div>
     <div class="kpi kpi-sev" id="stAlarmBox"><span class="k">Active problems</span><span class="v" id="stAlarms">0</span><span class="ladder" id="ladder"></span><span class="d" id="ladderTxt">&nbsp;</span></div>
     <div class="kpi kpi-src"><span class="k">Data sources</span><ul class="sources" id="sources"></ul></div>
   </section>
@@ -45,14 +45,14 @@
   <div class="cmd-grid">
     <section class="panel topo-panel">
       <div class="panel-head">
-        <h3><svg class="ico" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/></svg>Topology</h3>
-        <span class="muted small topo-note">Learned from CDP · click a switch to inspect</span>
+        <h3><svg aria-hidden="true" class="ico" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/></svg>Topology</h3>
+        <span class="muted small topo-note">Learned from CDP. Click a switch to inspect.</span>
         <div class="end">
           <div class="legend">
             <span><i class="lg up"></i>Up</span><span><i class="lg warn"></i>Warning</span><span><i class="lg down"></i>Down</span><span><i class="lg unk"></i>Unknown</span>
           </div>
           <label class="check"><input type="checkbox" id="showPanels"> Patch panels</label>
-          <button class="btn ghost icon sm" id="fitBtn" title="Fit to view" aria-label="Fit to view"><svg class="ico sm" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+          <button class="btn ghost icon sm" id="fitBtn" title="Fit to view" aria-label="Fit to view"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
         </div>
       </div>
       <div id="topo" class="topo"></div>
@@ -67,18 +67,18 @@
         <div id="alarmList" class="inc-list"></div>
       </div>
       <div class="tab-body" id="tab-events" hidden>
-        <div class="tab-tools"><div class="search"><svg class="ico sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="eventFilter" class="input" placeholder="Filter by switch, port or text"></div></div>
+        <div class="tab-tools"><div class="search"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="eventFilter" class="input" placeholder="Filter by switch, port or text"></div></div>
         <div id="eventList" class="ev-list"></div>
       </div>
     </aside>
 
     <section class="panel fleet">
       <div class="panel-head">
-        <h3><svg class="ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="7" rx="1.5"/><rect x="2" y="13" width="20" height="7" rx="1.5"/><path d="M6 7.5h.01M6 16.5h.01M10 7.5h.01M10 16.5h.01"/></svg>Fleet</h3>
+        <h3><svg aria-hidden="true" class="ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="7" rx="1.5"/><rect x="2" y="13" width="20" height="7" rx="1.5"/><path d="M6 7.5h.01M6 16.5h.01M10 7.5h.01M10 16.5h.01"/></svg>Fleet</h3>
         <span class="muted small" id="fleetCount"></span>
         <div class="end">
           <div class="seg" id="fleetSeg"><button data-f="all" class="on">All</button><button data-f="issues">Needs attention</button></div>
-          <div class="search fleet-search"><svg class="ico sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="swFilter" class="input" placeholder="Switch, port or description"></div>
+          <div class="search fleet-search"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="swFilter" class="input" placeholder="Switch, port or description"></div>
         </div>
       </div>
       <div class="fleet-head" aria-hidden="true"><span>Switch</span><span>State</span><span>Ports</span><span>CPU</span><span>Temp</span><span>PoE</span><span>Uptime</span></div>
@@ -94,12 +94,12 @@
     <span class="muted small" id="finderCount"></span>
   </div>
   <form class="finder" id="finderForm" role="search">
-    <svg class="ico lg" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-    <input id="finderQ" autocomplete="off" spellcheck="false" placeholder="10.10.3.45 · 00:1b:44:11:3a:b7 · Room 305">
+    <svg aria-hidden="true" class="ico lg" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+    <input id="finderQ" autocomplete="off" spellcheck="false" placeholder="10.10.3.45, 00:1b:44:11:3a:b7, Room 305">
     <button class="btn primary" type="submit">Search</button>
   </form>
   <section class="panel">
-    <div class="panel-head"><h3>Devices per switch</h3><span class="muted small">MACs on access ports (uplinks and trunks are not counted) · click a switch to list them</span></div>
+    <div class="panel-head"><h3>Devices per switch</h3><span class="muted small">MACs on access ports (uplinks and trunks are not counted). Click a switch to list them.</span></div>
     <div class="table-wrap"><table class="data" id="swMacTable"></table></div>
   </section>
   <section class="panel">
@@ -148,8 +148,8 @@
       <div class="insp-actions">
         <a class="btn sm ghost" id="dProblems" href="/problems">Problems</a>
         <a class="btn sm ghost" id="dLatest" href="/latest">Latest data</a>
-        <button class="btn sm admin-only" id="dPoll"><svg class="ico sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Poll now</span></button>
-        <button class="btn ghost icon sm" data-close aria-label="Close"><svg class="ico sm" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+        <button class="btn sm admin-only" id="dPoll"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Poll now</span></button>
+        <button class="btn ghost icon sm" data-close aria-label="Close"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
     </header>
     <div class="insp-scroll">
@@ -164,7 +164,7 @@
       </details>
       <div id="portView" class="port-view" hidden>
         <div class="pv-head">
-          <button class="btn sm ghost" id="pvBack"><svg class="ico sm" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>All ports</button>
+          <button class="btn sm ghost" id="pvBack"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>All ports</button>
           <span class="pv-title mono" id="pvTitle"></span>
           <span id="pvPill"></span>
           <span class="muted small" id="pvDesc"></span>
@@ -182,7 +182,7 @@
         <div id="chart" class="chart"></div>
       </div>
       <div class="ptools" id="pTools">
-        <div class="search"><svg class="ico sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="pFilter" class="input" placeholder="Filter ports"></div>
+        <div class="search"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="pFilter" class="input" placeholder="Filter ports"></div>
         <div class="seg" id="pSeg">
           <button data-f="all" class="active">All</button>
           <button data-f="up">Up</button>

@@ -65,7 +65,7 @@
           <td class="mono">${esc(r.gateway) || DASH}</td>
           <td class="mono hide-sm">${esc(r.broadcast) || DASH}</td>
           <td class="vl-notes hide-sm">${esc(r.notes)}</td></tr>
-          ${r.flags.length ? `<tr class="flag-row"><td></td><td colspan="8">${r.flags.map(esc).join(" · ")}</td></tr>` : ""}`).join("")
+          ${r.flags.length ? `<tr class="flag-row"><td></td><td colspan="8">${r.flags.map(esc).join(", ")}</td></tr>` : ""}`).join("")
         : `<tr><td colspan="9" class="empty">${data.vlans.length ? "No VLAN matches." : admin ? "No VLANs yet. Add one, or import your VLAN list as a CSV file." : "No VLANs yet."}</td></tr>`;
     } else {
       cols = ["IP", "Device", "VLAN", "Notes"];
@@ -76,7 +76,7 @@
           <td class="name">${esc(r.device) || DASH}</td>
           <td>${r.vlan_id ? `<span class="mono">${r.vlan_id}</span> <span class="muted">${esc(r.vlan_name)}</span>` : DASH}</td>
           <td class="vl-notes">${esc(r.notes)}</td></tr>
-          ${r.flags.length ? `<tr class="flag-row"><td></td><td colspan="3">${r.flags.map(esc).join(" · ")}</td></tr>` : ""}`).join("")
+          ${r.flags.length ? `<tr class="flag-row"><td></td><td colspan="3">${r.flags.map(esc).join(", ")}</td></tr>` : ""}`).join("")
         : `<tr><td colspan="4" class="empty">${data.static.length ? "No static IP matches." : "No static IPs yet."}</td></tr>`;
     }
     const nets = data.vlans.filter((v) => v.hosts).reduce((a, v) => a + v.hosts, 0);
@@ -114,7 +114,7 @@
     if (tab !== "vlans") return;
     const f = $("form"), c = calc(f.cidr.value, f.mask.value);
     $("preview").innerHTML = c.bad ? `<span class="bad">${esc(c.bad)}</span>`
-      : `${esc(c.net)} · mask ${esc(c.mask)} · ${c.usable} usable<br>first ${esc(c.first)} · last ${esc(c.last)}${c.bc ? ` · broadcast ${esc(c.bc)}` : ""}${c.note ? `<br><span class="bad">${esc(c.note)}</span>` : ""}`;
+      : `${esc(c.net)}, mask ${esc(c.mask)}, ${c.usable} usable<br>first ${esc(c.first)}, last ${esc(c.last)}${c.bc ? `, broadcast ${esc(c.bc)}` : ""}${c.note ? `<br><span class="bad">${esc(c.note)}</span>` : ""}`;
   }
   async function save(e) {
     e.preventDefault();

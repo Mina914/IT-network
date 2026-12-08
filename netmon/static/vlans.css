@@ -1,18 +1,18 @@
 /* VLAN and static IP reference page. Needs ui.css and ops.css. */
 .vl-stats { display: flex; gap: var(--s4); flex-wrap: wrap; margin-bottom: var(--s4); color: var(--text-3); font-size: var(--fs-1); }
-.vl-stats b { font: 500 var(--fs-3) var(--mono); color: var(--text); margin-right: 6px; }
+.vl-stats b { font: 400 var(--fs-3) var(--mono); color: var(--text); margin-right: 8px; font-variant-numeric: tabular-nums slashed-zero; }
 .vl-stats .warnc b { color: var(--warn); }
 .vl-admin { display: inline-flex; gap: var(--s2); }
 table.vl td { white-space: nowrap; }
 table.vl td.mono { font-size: var(--fs-1); }
 table.vl td.name { white-space: normal; min-width: 160px; color: var(--text); font-weight: 500; }
-table.vl td.vid { font: 600 var(--fs-2) var(--mono); }
+table.vl td.vid { font: 500 var(--fs-2) var(--mono); color: var(--cool); }
 table.vl tr[data-id] { cursor: default; }
 table.vl.can-edit tr[data-id] { cursor: pointer; }
 table.vl.can-edit tr[data-id]:hover td { background: var(--hover); }
 table.vl tr.flag-row td { padding-top: 0; color: var(--warn); font-size: var(--fs-1); white-space: normal; border-bottom: 1px solid var(--line); }
 table.vl tr.has-flags td { border-bottom: 0; }
-.vl-flag { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--warn-soft); color: var(--warn); font: 700 10px/1 var(--mono); margin-left: 6px; vertical-align: 1px; }
+.vl-flag { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--warn-soft); color: var(--warn); font: 700 10px/1 var(--mono); margin-left: 8px; vertical-align: 1px; }
 .vl-mark { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 8px; vertical-align: 1px; background: transparent; box-shadow: inset 0 0 0 1px var(--line-3); }
 .vl-mark.green { background: var(--ok); box-shadow: none; }
 .vl-mark.red { background: var(--crit); box-shadow: none; }
@@ -21,16 +21,16 @@ table.vl tr.has-flags td { border-bottom: 0; }
 .vl-sug { color: var(--text-3); font-style: italic; }
 .vl-notes { color: var(--text-3); font-size: var(--fs-1); white-space: normal; max-width: 280px; }
 
-.vl-dlg { width: min(560px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: var(--r3); background: var(--surface); color: var(--text); box-shadow: var(--shadow-2); }
-.vl-dlg::backdrop { background: rgba(0, 0, 0, .55); }
-.vl-dlg form { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.vl-dlg { width: min(560px, calc(100% - 32px)); padding: 0; border: 1px solid var(--line-3); border-radius: var(--r3); background: var(--surface); color: var(--text); }
+.vl-dlg::backdrop { background: var(--scrim); }
+.vl-dlg form { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 .vl-dlg h3 { margin: 0; font-size: var(--fs-4); font-weight: 600; }
 .vl-dlg p { margin: 0; }
 .vl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.vl-grid label { display: flex; flex-direction: column; gap: 6px; color: var(--text-3); font-size: var(--fs-1); }
+.vl-grid label { display: flex; flex-direction: column; gap: 8px; color: var(--text-3); font-size: var(--fs-1); }
 .vl-grid label.wide { grid-column: 1 / -1; }
 .vl-grid .input { width: 100%; }
-.vl-preview { color: var(--text-2); background: var(--surface-2); border-radius: var(--r2); padding: 10px 12px; line-height: 1.7; min-height: 20px; }
+.vl-preview { color: var(--text-2); background: var(--surface-2); border-radius: var(--r2); padding: 12px 12px; line-height: 1.7; min-height: 20px; }
 .vl-preview .bad { color: var(--warn); }
 .vl-err { color: var(--crit); font-size: var(--fs-2); }
 .vl-actions { display: flex; gap: var(--s2); align-items: center; }

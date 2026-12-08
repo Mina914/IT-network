@@ -221,7 +221,7 @@
     const worst = LV.find((l) => levels.includes(l));
     const el = $("gStatus");
     el.className = "gstatus " + (!n ? "ok" : worst === "disaster" || worst === "high" ? "crit" : worst === "information" ? "ok" : "warn");
-    $("gText").textContent = !n ? "All systems normal" : `${n} active problem${n > 1 ? "s" : ""} · ${LVL[worst]}`;
+    $("gText").textContent = !n ? "All systems normal" : `${n} active problem${n > 1 ? "s" : ""}, ${LVL[worst]}`;
     const c = $("navCount");
     c.hidden = !n; c.textContent = n;
     c.classList.toggle("warn", !(worst === "disaster" || worst === "high"));
@@ -293,7 +293,7 @@
     const pages = ALL.filter((i) => !i.soon && (!q || `${i.label} ${i.hint} ${i.group}`.toLowerCase().includes(q)))
       .map((i) => ({ label: i.label, icon: i.icon, hint: i.group, run: () => go(i.href) }));
     const acts = ACTIONS.filter((a) => !q || a.label.toLowerCase().includes(q));
-    const find = q ? [{ label: `Find device “${qs.trim()}”`, icon: "search", hint: "IP · MAC · room", run: () => go(`/#finder=${encodeURIComponent(qs.trim())}`) }] : [];
+    const find = q ? [{ label: `Find device “${qs.trim()}”`, icon: "search", hint: "IP, MAC or room", run: () => go(`/#finder=${encodeURIComponent(qs.trim())}`) }] : [];
     if (find.length && /[\d:.-]{4,}/.test(q)) sects.push(["Find", find]);
     if (sw.length) sects.push(["Switches", sw]);
     if (pages.length) sects.push(["Go to", pages]);

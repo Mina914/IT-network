@@ -27,7 +27,8 @@ review are in `.claude/skills/README.md`.
 | Writing code | `test-driven-development`: failing test first, then the code |
 | Test strategy, integration, performance and security tests | `test-master` |
 | Checking the web UI in a real browser (Playwright, localhost only) | `webapp-testing` |
-| UI/UX look and layout of NetMon pages | `design-taste-frontend` (principles only, see below) |
+| Redesigning or auditing NetMon pages, or any new page or screen | `hallmark` (theme Console; see below) |
+| UI/UX look and layout ideas | `design-taste-frontend` (principles only, see below) |
 | A bug, failing test or odd poll result | `systematic-debugging`: find the root cause before fixing |
 | Before saying anything is done or fixed | `verification-before-completion`: run the tests and show the output |
 | Before opening a PR / after review comments | `requesting-code-review`, `receiving-code-review` |
@@ -48,6 +49,22 @@ contrast, equal edges, real data instead of placeholders, and reduced motion. Do
 
 Its Stop hook runs `scripts/gate.mjs` only while a taste-skill build is active
 (`.taste-skill/build.json`); otherwise it exits at once. `.taste-skill/` is git-ignored.
+
+### Limits for `hallmark` in this repo
+
+NetMon was redesigned with Hallmark (theme **Console**: graphite in dark, paper in light). The
+stamp at the top of `netmon/static/ui.css` records the decisions; new UI keeps to its tokens.
+Amber marks a person (the operator, the primary action, the selection), cool blue marks what a
+switch reported (IPs, ports, times, readings in the mono face). Do not:
+
+- add the Google Fonts or Fontshare links from its theme files: fonts are bundled in
+  `netmon/static/fonts/` (Host Grotesk, Atkinson Hyperlegible Mono, SIL OFL);
+- run `theme.mjs photos --save` (downloads from Wikimedia) or use stand-in photographs;
+- look for `imagegen.mjs`, `install.mjs` or `install-hook.mjs`: they were left out on purpose.
+
+Run its linter locally on app screens: `node .claude/skills/hallmark/scripts/sloplint.mjs
+netmon/static --scope app` (add `--render --url http://127.0.0.1:8080/<page>` with the demo
+running; needs puppeteer-core and Chrome). Its output goes to `.hallmark/`, which is git-ignored.
 
 ## Done means tested
 
