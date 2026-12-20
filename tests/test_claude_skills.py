@@ -18,6 +18,16 @@ EXPECTED = {
     "subagent-driven-development", "systematic-debugging", "test-driven-development",
     "using-git-worktrees", "using-superpowers", "verification-before-completion",
     "writing-plans", "writing-skills", "webapp-testing", "test-master", "hallmark",
+    # From Mina914/skills-netmon (fork of anthropics/skills)
+    "frontend-design", "internal-comms", "xlsx", "pdf", "docx", "pptx", "skill-creator",
+    "mcp-builder",
+}
+
+# Skills in Mina914/skills-netmon that are left out on purpose (see .claude/skills/README.md).
+LEFT_OUT = {
+    "brand-guidelines", "theme-factory", "web-artifacts-builder", "canvas-design",
+    "algorithmic-art", "slack-gif-creator", "claude-api", "academy-guide",
+    "discernment-nudge", "doc-coauthoring",
 }
 
 
@@ -131,3 +141,29 @@ def test_hallmark_linter_runs_offline_on_netmon():
 def test_netmon_ui_carries_the_hallmark_stamp():
     first = (ROOT / "netmon" / "static" / "ui.css").read_text(encoding="utf-8").splitlines()[0]
     assert first.startswith("/* Hallmark") and "theme: Console" in first
+
+
+def test_left_out_skills_not_installed():
+    installed = {p.name for p in skill_dirs()}
+    assert not installed & LEFT_OUT
+
+
+NEW_PY_SKILLS = ("xlsx", "pdf", "docx", "pptx", "skill-creator", "mcp-builder")
+
+
+@pytest.mark.parametrize("name", NEW_PY_SKILLS)
+def test_anthropic_skill_scripts_compile(name):
+    files = list((SKILLS / name).rglob("*.py"))
+    assert files, name
+    for f in files:
+        compile(f.read_text(encoding="utf-8"), str(f), "exec")
+
+
+def test_skill_tools_that_reach_out_are_flagged_in_claude_md():
+    """skill-creator's eval viewer loads Google Fonts and a SheetJS CDN script, and its
+    description optimiser and mcp-builder's evaluation call Claude. CLAUDE.md must
+    keep them out of NetMon and off by default."""
+    text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "Limits for the anthropics skills" in text
+    for word in ("eval viewer", "improve_description.py", "evaluation.py"):
+        assert word in text, word

@@ -11,6 +11,7 @@ copy the new version in and repeat the security review below. How Claude uses th
 | `brainstorming`, `dispatching-parallel-agents`, `executing-plans`, `finishing-a-development-branch`, `receiving-code-review`, `requesting-code-review`, `subagent-driven-development`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `using-superpowers`, `verification-before-completion`, `writing-plans`, `writing-skills` | [obra/superpowers](https://github.com/obra/superpowers) `skills/` (v7.0.2) | `22f0b46` | MIT, © 2025 Jesse Vincent |
 | `webapp-testing` | [anthropics/skills](https://github.com/anthropics/skills/tree/main/skills/webapp-testing) | `6e83444` | Apache 2.0 |
 | `hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) `skills/hallmark` (v2.0.0) | `04977e1` | MIT, © 2026 Hallmark contributors |
+| `frontend-design`, `internal-comms`, `xlsx`, `pdf`, `docx`, `pptx`, `skill-creator`, `mcp-builder` | [Mina914/skills-netmon](https://github.com/Mina914/skills-netmon) `skills/`, an unchanged fork of [anthropics/skills](https://github.com/anthropics/skills) (same `main` commit) | `c82f95b` | Apache 2.0 |
 | `test-master` | [Jeffallan/claude-skills](https://github.com/Jeffallan/claude-skills) `plugin/skills/test-master` | `91a7ed2` | MIT, © 2025 |
 
 Each folder keeps its upstream `LICENSE`.
@@ -24,6 +25,9 @@ Each folder keeps its upstream `LICENSE`.
 - hallmark: `scripts/imagegen.mjs` (and its test fixture), `scripts/install.mjs`,
   `scripts/install-hook.mjs` and `agents/openai.yaml` were **left out** (see below). Its reference
   files still mention them; `CLAUDE.md` says they are absent on purpose.
+- anthropics skills (from Mina914/skills-netmon): copied unchanged. `webapp-testing` was already
+  vendored and is byte-identical to the fork's copy. Ten skills of the fork were **left out**
+  (see below).
 - Nothing else was edited.
 
 ## Security review (2026-12-03)
@@ -49,5 +53,20 @@ access, file deletion, hooks, and hidden instructions to the model.
 | `hallmark` | `sloplint.mjs`, `sloplint-render.mjs`, `capture.mjs`, `picture.mjs` read the given files, start a local headless Chrome through puppeteer (if installed) on `127.0.0.1` or the given URL, and write screenshots and reports under `.hallmark/`. `refcheck.mjs` deletes only its own temp folders. No network calls of their own. | OK; `.hallmark/` git-ignored. |
 | `hallmark` | `scripts/lint-hook.mjs` only reads the edited file and runs the linter; nothing installs it. 6 MB of theme preview pictures. | OK. |
 | All | No credential or `~/.ssh`/`~/.aws` access, no obfuscated code, no "hide this from the user" instructions found. | — |
+
+### Mina914/skills-netmon (reviewed 2026-12-20)
+
+| Skill | Finding | Decision |
+|---|---|---|
+| `frontend-design`, `internal-comms` | Markdown only. `frontend-design` pushes a distinct, risky look. | Kept; `CLAUDE.md` keeps the Console theme first. |
+| `xlsx`, `pdf`, `docx`, `pptx` | Local Python helpers (openpyxl, pypdf, python-docx and similar if installed). `office/soffice.py` runs LibreOffice and may compile a small local socket shim with `gcc` in the temp folder; `recalc.py` and `thumbnail.py` run LibreOffice. No network calls. Bundled Office XML schemas (`http://schemas…` are namespace names, not fetches). | OK. |
+| `skill-creator` | `eval-viewer/viewer.html`, `assets/eval_review.html` and `scripts/generate_report.py` link Google Fonts and `cdn.sheetjs.com`; `generate_review.py` serves the viewer on localhost. `run_eval.py` and `improve_description.py` run `claude -p` (sends the prompt to Anthropic through Claude Code). | Kept; `CLAUDE.md` forbids opening the viewer and limits the `claude -p` scripts. |
+| `mcp-builder` | Reference docs plus `scripts/evaluation.py`, which calls the Claude API (`ANTHROPIC_API_KEY`) and connects to the MCP server under test. | Kept; `CLAUDE.md` limits it and requires any server to be read-only on `127.0.0.1`. |
+| `brand-guidelines`, `theme-factory` | Apply Anthropic's brand or other themes; would fight the Console theme. | Not installed. |
+| `web-artifacts-builder` | React/Tailwind/shadcn bundles for claude.ai artifacts; NetMon is vanilla JS under a strict CSP. | Not installed. |
+| `canvas-design`, `algorithmic-art`, `slack-gif-creator` | Art, posters and Slack GIFs; nothing NetMon needs (canvas-design is 5.6 MB of fonts). | Not installed. |
+| `claude-api` | NetMon has no LLM features and must not call out. | Not installed. |
+| `academy-guide`, `discernment-nudge` | General chat behaviour (Claude Academy links, follow-up questions), not repo work. | Not installed. |
+| `doc-coauthoring` | Has no licence file upstream. | Not installed. |
 
 `tests/test_claude_skills.py` checks this setup on every test run.

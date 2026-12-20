@@ -35,7 +35,11 @@ review are in `.claude/skills/README.md`.
 | Finishing a branch | `finishing-a-development-branch` (open a PR; never merge or delete on your own) |
 | Independent parallel investigations | `dispatching-parallel-agents` |
 | Isolated work area | `using-git-worktrees` |
-| Writing or changing a skill | `writing-skills` |
+| Writing or changing a skill | `writing-skills`; `skill-creator` to test a skill with evals |
+| Look and feel ideas for a new screen (after `hallmark`, within the Console tokens) | `frontend-design` |
+| Outage/incident reports, status updates, notes for the team or management | `internal-comms` |
+| Exporting or reading reports as Excel, PDF, Word or PowerPoint | `xlsx`, `pdf`, `docx`, `pptx` |
+| Building a read-only MCP server over NetMon data | `mcp-builder` |
 
 ### Limits for `design-taste-frontend` in this repo
 
@@ -65,6 +69,24 @@ switch reported (IPs, ports, times, readings in the mono face). Do not:
 Run its linter locally on app screens: `node .claude/skills/hallmark/scripts/sloplint.mjs
 netmon/static --scope app` (add `--render --url http://127.0.0.1:8080/<page>` with the demo
 running; needs puppeteer-core and Chrome). Its output goes to `.hallmark/`, which is git-ignored.
+
+### Limits for the anthropics skills in this repo
+
+`frontend-design`, `internal-comms`, `xlsx`, `pdf`, `docx`, `pptx`, `skill-creator` and
+`mcp-builder` come from Mina914/skills-netmon (a fork of anthropics/skills). Do not:
+
+- let `frontend-design` override the Console theme: Hallmark's tokens, fonts and the amber/blue
+  rule above still win, and its advice to take aesthetic risk does not apply to NetMon screens;
+- open `skill-creator`'s eval viewer (`eval-viewer/viewer.html`, `generate_review.py`,
+  `assets/eval_review.html`, `scripts/generate_report.py`) in a browser: it loads Google Fonts and
+  SheetJS from a CDN. Its `improve_description.py` and `run_eval.py` run `claude -p`, and
+  `mcp-builder`'s `evaluation.py` calls the Claude API with `ANTHROPIC_API_KEY`: run them only when
+  the owner asks, never with NetMon data, switch names, IPs or logs in the prompt;
+- add `anthropic`, `mcp`, `openpyxl`, `reportlab`, LibreOffice or other packages to NetMon's
+  `requirements.txt` just to use a skill. A NetMon export feature is a normal change (brainstorm,
+  plan, tests first) and must stay offline;
+- give an MCP server built with `mcp-builder` any write tool, SNMP SET or credential access, or bind
+  it to anything but `127.0.0.1`.
 
 ## Done means tested
 
