@@ -103,6 +103,9 @@ class DeviceState:
     stp: dict | None = None                      # {"changes", "since_s"} spanning tree (BRIDGE-MIB)
     config: dict | None = None                   # last config change: {"changed_ts", "by", "unsaved", ...}
     loop_ts: float = 0.0                         # last MAC-flap (loop) message from syslog
+    source: str = "snmp"                         # where the shown reading came from: snmp | ssh
+    snmp_error: str = ""                         # why SNMP is not used while source is ssh
+    ssh_note: str = ""                           # why SSH could not take over (sshcollect codes)
 
     def port_by_name(self, name: str) -> Port | None:
         name = short_ifname(name)
@@ -125,6 +128,7 @@ def _is_down(oper: str) -> bool:
     return oper in DOWN_STATES
 
 
+SSH_IFINDEX = 1_000_000_000         # own port ids for a switch SNMP has never read
 SYSUPTIME_WRAP = 2 ** 32 // 100      # sysUpTime (TimeTicks) wraps after ~497 days
 ERR_CLEAN_POLLS = 3                  # clean full refreshes before an "errors increasing" problem closes
 LOOP_CLEAR_SECONDS = 900             # a loop problem closes after 15 min without MAC flapping
@@ -531,7 +535,7 @@ class Monitor:
                 what = "shut down" if pend["admin"] != "up" else pend["oper"]
                 self._event("info", dev.cfg.name, old.name,
                             f"{self._port_label(old)} briefly reported {what} [{pend['source']}] "
-                            f"but SNMP did not confirm it: not counted (flap)")
+                            f"but {source.upper()} did not confirm it: not counted (flap)")
             return False
         if self.cfg.confirm_polls <= 1:
             self._pending.pop(key, None)
@@ -602,9 +606,53 @@ class Monitor:
         p.in_bps, p.out_bps = in_bps, out_bps
 
     # ------------------------------------------------------------------ inputs
-    def apply_snapshot(self, name: str, snap: dict):
+    def apply_ssh_snapshot(self, name: str, snap: dict, error: str, kind: str):
+        """A reading taken over SSH because SNMP failed (`error`, `kind`: see apply_poll_failure).
+        It counts like an SNMP reading; one warning says that SNMP itself needs attention."""
+        dev, key = self.devices[name], f"{name}|#snmp"
+        known = {p.name: p.ifindex for p in dev.ports.values()}
+        spare = max([SSH_IFINDEX, *known.values()])
+        for p in snap["ports"]:                 # the CLI shows no ifIndex: keep the known one
+            if p.name in known:
+                p.ifindex = known[p.name]
+            else:
+                spare += 1
+                p.ifindex = spare
+        if short_hostname(snap.get("sysname", "")) == short_hostname(dev.sysname):
+            snap["sysname"] = dev.sysname       # SNMP gives it with the domain
+        dev.snmp_error, dev.ssh_note = error, ""
+        self.apply_snapshot(name, snap, source="ssh")
+        if key not in self.active:
+            what = "SNMP login rejected by" if kind == "auth" else "SNMP not answering on"
+            msg = f"{what} {name} ({dev.cfg.host}): NetMon reads this switch over SSH instead"
+            self._event("warning", name, None, f"{msg} ({error})")
+            self._raise(key, name, None, "warning", msg)
+
+    def _source_changed(self, dev: DeviceState, ports: list[Port], source: str):
+        """SNMP <-> SSH. Ports are matched by name, and nothing that the two count differently is
+        compared: `clear counters` resets the CLI counters only, sysUpTime wraps after 497 days."""
+        ids = {p.name: p.ifindex for p in ports}
+        dev.ports = {ids[p.name]: p for p in dev.ports.values() if p.name in ids}
+        for p in dev.ports.values():
+            p.ifindex = ids[p.name]
+            p.counters_ok = False
+            p.vlan = p.in_bcast = p.in_discards = p.out_discards = None
+        for k in [k for k in self._pending if k.startswith(dev.cfg.name + "|")]:
+            del self._pending[k]
+        if source == "snmp":
+            dev.uptime %= SYSUPTIME_WRAP
+        dev.source = source
+
+    def apply_snapshot(self, name: str, snap: dict, source: str = "snmp"):
         dev = self.devices[name]
         now = time.time()
+        if source != dev.source:
+            self._source_changed(dev, snap["ports"], source)
+        if source == "snmp":
+            dev.snmp_error = dev.ssh_note = ""
+            if f"{name}|#snmp" in self.active:
+                self._event("recovery", name, None, "SNMP answers again")
+                self._clear(f"{name}|#snmp", "SNMP answers again")
         first = dev.last_poll is None
         dt = (now - dev.last_poll) if dev.last_poll else 0
 
@@ -641,10 +689,10 @@ class Monitor:
                 if p.neighbor is None and old.neighbor and not _is_up(p.oper):
                     p.neighbor = old.neighbor
                 if (old.oper, old.admin) != (p.oper, p.admin) or f"{name}|{p.ifindex}" in self._pending:
-                    source = self._pending_source(dev, p.ifindex, "snmp")
-                    if self._confirmed(dev, old, p.admin, p.oper, "snmp"):
+                    via = self._pending_source(dev, p.ifindex, source)
+                    if self._confirmed(dev, old, p.admin, p.oper, source):
                         p.last_change = now
-                        changes.append((p, old.oper, old.admin, source))
+                        changes.append((p, old.oper, old.admin, via))
                     else:
                         p.oper, p.admin = old.oper, old.admin      # keep the confirmed state
                 if old.vlan is not None and p.vlan is not None and old.vlan != p.vlan and not p.trunk:
@@ -686,8 +734,8 @@ class Monitor:
 
         self._mark_reachable(dev, now)
 
-        for p, old_oper, old_admin, source in changes:
-            self._port_changed(dev, p, old_oper, old_admin, source=source)
+        for p, old_oper, old_admin, via in changes:
+            self._port_changed(dev, p, old_oper, old_admin, source=via)
         self._check_errdisable(dev, old_ports)
 
         # a port alarmed only for its description that turns out never to have carried traffic
@@ -760,8 +808,9 @@ class Monitor:
                 elif not bad and key in self.active:
                     self._event("recovery", name, None, f"{what} OK on {name}: {it['name']}")
                     self._clear(key, "normal")
-        for key in [k for k in self.active if k.startswith(f"{name}|#") and k.split("|#")[1].split(":")[0] in
-                    ("temp", "fan", "psu") and k not in seen and h]:
+        shown = {kind for kind in ("temp", "fan", "psu") if f"{kind}s" in h}       # a part not read says nothing
+        for key in [k for k in self.active if k.startswith(f"{name}|#") and k.split("|#")[1].split(":")[0] in shown
+                    and k not in seen]:
             self._clear(key, "sensor gone")
         if dev.poe and dev.poe.get("budget_w"):
             pct = 100 * dev.poe.get("used_w", 0) / dev.poe["budget_w"]
@@ -1040,9 +1089,11 @@ class Monitor:
         pg = dev.ping
         return bool(pg and pg["loss"] < 100 and time.time() - pg["ts"] < 3 * self.cfg.ping.interval_seconds + 30)
 
-    def apply_poll_failure(self, name: str, error: str, kind: str = "error"):
-        """kind: timeout (no answer), auth (SNMPv3 user/keys rejected) or error."""
+    def apply_poll_failure(self, name: str, error: str, kind: str = "error", ssh_note: str = ""):
+        """kind: timeout (no answer), auth (SNMPv3 user/keys rejected) or error.
+        ssh_note: why SSH could not take over, when it was asked to."""
         dev = self.devices[name]
+        dev.ssh_note = ssh_note
         dev.fail_count += 1
         dev.last_error = error
         if kind == "timeout" and self._ping_ok(dev):
@@ -1135,6 +1186,7 @@ class Monitor:
     def _raise_unreachable(self, dev: DeviceState, error: str):
         name, kind = dev.cfg.name, dev.error_kind
         host = f"{name} ({dev.cfg.host})"
+        self._clear(f"{name}|#snmp", "SSH stopped answering too", quiet=True)
         blocked = self._blocked_by(name) if kind not in ("snmp", "auth") else None
         if blocked:
             # not a problem of its own: no Disaster, no email/Teams (Zabbix "dependent trigger")
@@ -1186,7 +1238,7 @@ class Monitor:
         """Result of the light check (snmp.poll_status): {"uptime", "status": {ifindex: (admin, oper)}}.
         Updates only the up/down state of ports already known from a full refresh."""
         dev = self.devices[name]
-        if dev.last_poll is None:          # no full refresh yet: nothing to compare with
+        if dev.last_poll is None or dev.source != "snmp":      # no full SNMP refresh to compare with
             self.poll_request(name)
             return
         now = time.time()
@@ -1264,7 +1316,8 @@ class Monitor:
 
     def is_stale(self, dev: DeviceState, now: float | None = None) -> bool:
         last = dev.last_status or dev.last_poll
-        return bool(dev.reachable and last and (now or time.time()) - last > self.stale_after())
+        limit = self.cfg.ssh.fallback_seconds * 3 + 60 if dev.source == "ssh" else self.stale_after()
+        return bool(dev.reachable and last and (now or time.time()) - last > limit)
 
     def device_status(self, dev: DeviceState) -> str:
         if dev.reachable is False:
@@ -1293,6 +1346,9 @@ class Monitor:
             "pending": sum(1 for k in self._pending if k.startswith(dev.cfg.name + "|")),
             "last_error": dev.last_error,
             "error_kind": dev.error_kind,
+            "source": dev.source,
+            "snmp_error": dev.snmp_error,
+            "ssh_note": dev.ssh_note,
             "blocked_by": (self._blocked_by(dev.cfg.name)
                            if dev.reachable is False and dev.error_kind not in ("snmp", "auth") else None),
             "ping": dev.ping,

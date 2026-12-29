@@ -87,6 +87,8 @@ ssh:
   idle_minutes: 15
   collect: false               # true = read fixed "show" commands with NetMon's own read-only account
   collect_hours: 6             # (save it first: ssh-credentials, see the README)
+  fallback: true               # with collect: when SNMP does not answer, read the same statuses over SSH
+  fallback_seconds: 120        # how often such a switch is read (each reading is one sign-in on it)
 
 # Warnings (orange alarms). Link-down and device-down are always critical.
 thresholds:

@@ -99,7 +99,8 @@ class PollScheduler:
       * a CONFIRM read `confirm_delay` seconds after any unconfirmed change, so a port
         state only changes after identical readings (see Monitor._confirmed).
     A failed reading is retried after 10 s; `fail_threshold` failures in a row make the
-    switch "unreachable"."""
+    switch "unreachable". With `fallback` set (SshCollector.fallback), SSH takes over at that
+    point: SNMP is still tried first every time, and used again as soon as it answers."""
 
     def __init__(self, monitor: Monitor, backend, interval: int, status_interval: int = 0,
                  confirm_delay: float = 5.0):
@@ -110,6 +111,8 @@ class PollScheduler:
         if not hasattr(backend, "poll_status"):
             self.status_interval = 0
         self.confirm_delay = confirm_delay
+        self.fallback = None                # async (device, SNMP error, kind) -> "" when SSH read it
+        self.fallback_seconds = 120
         self.pinger = None                  # set_pinger()
         self.ping_interval = 60
         self.wake: dict[str, asyncio.Event] = {}
@@ -133,7 +136,8 @@ class PollScheduler:
 
         def fire():
             self._confirm_timers.pop(name, None)
-            (self.wake_status if self.status_interval else self.wake)[name].set()
+            light = self.status_interval and self.monitor.devices[name].source == "snmp"
+            (self.wake_status if light else self.wake)[name].set()
         self._confirm_timers[name] = loop.call_later(self.confirm_delay, fire)
 
     def _timeout(self, dev, full: bool) -> float:
@@ -159,7 +163,12 @@ class PollScheduler:
                 kind = "timeout" if isinstance(e, (asyncio.TimeoutError, TimeoutError)) else error_kind(msg)
                 log.warning("%s poll %s (%s) failed [%s]: %s", "full" if full else "status",
                             dev.name, dev.host, kind, msg)
-                self.monitor.apply_poll_failure(dev.name, msg, kind)
+                st, note = self.monitor.devices[dev.name], ""
+                if self.fallback is not None and (st.source == "ssh" or st.fail_count + 1 >= self.monitor.cfg.fail_threshold):
+                    note = await self.fallback(dev.name, msg, kind)
+                    if not note:
+                        return True
+                self.monitor.apply_poll_failure(dev.name, msg, kind, note)
                 return False
 
     async def _wait(self, ev: asyncio.Event, seconds: float, debounce: float = 0) -> bool:
@@ -178,7 +187,8 @@ class PollScheduler:
             ev.clear()
             ok = await self._read(dev, full=True)
             # 1 s debounce: a burst of syslog messages becomes one reading
-            await self._wait(ev, self.interval if ok else min(self.interval, 10), debounce=1)
+            every = self.fallback_seconds if self.monitor.devices[dev.name].source == "ssh" else self.interval
+            await self._wait(ev, every if ok else min(self.interval, 10), debounce=1)
 
     async def _status_loop(self, dev, offset: float):
         ev = self.wake_status[dev.name]
@@ -187,7 +197,7 @@ class PollScheduler:
             ev.clear()
             ok = True
             st = self.monitor.devices[dev.name]
-            if st.last_poll is not None and st.reachable is not False:
+            if st.last_poll is not None and st.reachable is not False and st.source == "snmp":
                 ok = await self._read(dev, full=False)
             await self._wait(ev, self.status_interval if ok else min(self.status_interval, 10))
 
@@ -249,7 +259,8 @@ async def _fdb_loop(backend, devices, inventory: Inventory, interval: int, first
     await asyncio.sleep(first_delay)
     while True:
         for dev in devices:
-            if inventory.monitor.devices[dev.name].reachable is not True:
+            st = inventory.monitor.devices[dev.name]
+            if st.reachable is not True or st.source == "ssh":      # SSH brings the tables itself
                 continue
             try:
                 res = await asyncio.wait_for(backend.poll_fdb(dev), timeout=180)
@@ -321,6 +332,7 @@ def create_app(cfg: Config) -> FastAPI:
         reader = SshReader(connector)
     collector = SshCollector(db, monitor, inventory, reader, connector.keys, cfg.demo or cfg.ssh.collect,
                              cfg.ssh.collect_hours)
+    collector.fallback_on = cfg.ssh.fallback and not cfg.demo
     if cfg.demo:
         from .credentials import MockProvider
         collector.creds = MockProvider().ssh_credentials()
@@ -348,6 +360,8 @@ def create_app(cfg: Config) -> FastAPI:
                 d.resolved_ip = d.host
 
         scheduler = PollScheduler(monitor, backend, cfg.poll_interval, cfg.status_interval, cfg.confirm_delay)
+        if collector.enabled and collector.creds and collector.fallback_on:
+            scheduler.fallback, scheduler.fallback_seconds = collector.fallback, cfg.ssh.fallback_seconds
         if cfg.ping.enabled:
             if sim is not None:
                 scheduler.set_pinger(sim, 15)

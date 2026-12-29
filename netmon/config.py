@@ -160,6 +160,8 @@ class SshCfg:
     connect_timeout_seconds: float = 15
     collect: bool = False                    # read fixed "show" commands with NetMon's own read-only account
     collect_hours: float = 6
+    fallback: bool = True                    # with collect: read statuses over SSH while SNMP does not answer
+    fallback_seconds: int = 120              # how often such a switch is read (each reading is one sign-in)
 
 
 @dataclass
@@ -267,11 +269,13 @@ def load_config(path: str | Path) -> Config:
     cfg.ping = _dc(PingCfg, raw.get("ping"), "ping")
     cfg.verify = _dc(VerifyCfg, raw.get("verify"), "verify")
     cfg.ssh = _dc(SshCfg, raw.get("ssh"), "ssh")
-    for name in ("terminal", "collect"):
+    for name in ("terminal", "collect", "fallback"):
         if getattr(cfg.ssh, name) not in (True, False):
             raise ValueError(f"ssh.{name} must be true or false")
     if not 1 <= float(cfg.ssh.collect_hours) <= 168:
         raise ValueError("ssh.collect_hours must be between 1 and 168")
+    if not 60 <= int(cfg.ssh.fallback_seconds) <= 3600:
+        raise ValueError("ssh.fallback_seconds must be between 60 and 3600")
     if cfg.ssh.terminal and not cfg.auth.enabled:
         raise ValueError("ssh.terminal needs auth.enabled: true (only signed-in admins may open a terminal)")
     if not 1 <= float(cfg.ssh.idle_minutes) <= 240 or not 1 <= int(cfg.ssh.max_per_user) <= 20 \

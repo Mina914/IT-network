@@ -1,7 +1,8 @@
 """Read-only information from the switches over SSH.
 
-SNMP stays the source of statuses and alarms. This adds what SNMP does not give (logs, inventory,
-the exact text an engineer would look at) and the MAC/ARP tables of switches SNMP cannot read.
+SNMP comes first for statuses and alarms. This adds what SNMP does not give (logs, inventory, the
+exact text an engineer would look at), and takes over while SNMP does not answer (`fallback`):
+the same information, read with FALLBACK commands and given to the monitor like an SNMP reading.
 
 Safety:
   * Only the fixed COMMANDS below are ever sent. There is no way to pass a command in: not in the
@@ -10,7 +11,7 @@ Safety:
   * A rejected login is not retried by the schedule, and an account two switches rejected is not
     tried on the others, so NetMon cannot lock the account out.
   * An SSH key nobody accepted yet stops the reading before the password is sent.
-  * Results never raise or clear an alarm.
+  * The scheduled texts never raise or clear an alarm. A fallback reading does, like SNMP.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ import asyncssh
 from .credentials import SshCredential
 from .inventory import normalize_mac
 from .ssh import HostKeyProblem, SshError
+from .sshparse import snapshot
 
 log = logging.getLogger("netmon.sshcollect")
 
@@ -45,7 +47,11 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "environment": ("Temperature, fans, power", "show environment all"),
     "cpu": ("CPU", "show processes cpu"),
     "log": ("Switch log", "show logging"),
+    "memory": ("Memory", "show processes memory"),
+    "errdisabled": ("Err-disabled ports", "show interfaces status err-disabled"),
+    "optics": ("Fibre signal levels", "show interfaces transceiver"),
 }
+FALLBACK = ("version", "interfaces", "status", "errdisabled", "cdp", "poe", "cpu", "memory", "environment", "optics")
 MAX_OUTPUT = 2_000_000
 PROMPT = re.compile(rb"(?:^|[\r\n])([A-Za-z0-9][\w.\-:/@()+]{0,80}[>#]) ?$")
 REFUSED = re.compile(r"^\s*(% ?(Invalid input|Incomplete command|Ambiguous command|Unknown command|Authorization failed)"
@@ -77,7 +83,7 @@ class SshReader:
     def __init__(self, connector, command_timeout: float = 45):
         self.connector, self.command_timeout = connector, command_timeout
 
-    async def read(self, dev, cred: SshCredential) -> tuple[dict[str, str], bool]:
+    async def read(self, dev, cred: SshCredential, keys=tuple(COMMANDS)) -> tuple[dict[str, str], bool]:
         """({command id: output}, privileged). `privileged`: the account can change the switch."""
         conn = await self.connector.connect(dev, cred.user, cred.password)
         try:
@@ -88,7 +94,8 @@ class SshReader:
                 process.stdin.write(line.encode() + b"\r")
                 await self._until_prompt(process, prompt, 15)
             out = {}
-            for key, (_, command) in COMMANDS.items():
+            for key in keys:
+                command = COMMANDS[key][1]
                 process.stdin.write(command.encode() + b"\r")
                 raw, _ = await self._until_prompt(process, prompt, self.command_timeout)
                 out[key] = self._clean(raw, command, prompt)
@@ -149,6 +156,13 @@ class SshCollector:
         self._rejected: dict[str, str] = {}             # device -> user name the switch rejected
         self._limit = asyncio.Semaphore(3)
         self._tasks: set[asyncio.Task] = set()
+        self._proven: set[str] = set()                  # accounts a switch has accepted
+        self._refusals: dict[str, int] = {}             # account -> rejections since it last worked
+        self._proving: dict[str, asyncio.Lock] = {}
+        self._last_fallback: dict[str, float] = {}
+        self._last_feed: dict[str, float] = {}
+        self.fallback_on = True
+        self.min_gap = 15.0                             # s between two fallback sign-ins on one switch
         db.execute("CREATE TABLE IF NOT EXISTS ssh_output (device TEXT NOT NULL, command TEXT NOT NULL, "
                    "state TEXT NOT NULL, output TEXT NOT NULL, ts REAL NOT NULL, PRIMARY KEY (device, command))")
         db.execute("CREATE TABLE IF NOT EXISTS ssh_runs (device TEXT PRIMARY KEY, ts REAL NOT NULL, ok_ts REAL, "
@@ -165,8 +179,7 @@ class SshCollector:
             return "off" if not self.enabled else "account" if cred is None else "running"
         self.running.add(device)
         try:
-            async with self._limit:
-                output, privileged = await self.reader.read(self.monitor.devices[device].cfg, cred)
+            output, privileged = await self._sign_in(device, cred)
             await asyncio.to_thread(self._store, device, output)
             self._rejected.pop(device, None)
             self.key_problems.pop(device, None)
@@ -179,8 +192,6 @@ class SshCollector:
             self._record(device, "hostkey", str(p))
             return "hostkey"
         except SshError as e:
-            if e.code == "login":
-                self._rejected[device] = cred.user
             self._record(device, e.code, str(e))
             return e.code
         except Exception as e:
@@ -189,6 +200,85 @@ class SshCollector:
             return "error"
         finally:
             self.running.discard(device)
+
+    async def _sign_in(self, device: str, cred: SshCredential, **kw) -> tuple[dict[str, str], bool]:
+        """One sign-in and reading, remembering whether the switch accepted the account."""
+        try:
+            async with self._limit, asyncio.timeout(300):      # not counting the wait for a free slot
+                result = await self.reader.read(self.monitor.devices[device].cfg, cred, **kw)
+        except SshError as e:
+            if e.code == "login":
+                self._rejected[device] = cred.user
+                self._refusals[cred.user] = self._refusals.get(cred.user, 0) + 1
+            raise
+        self._proven.add(cred.user)
+        self._refusals.pop(cred.user, None)
+        return result
+
+    async def fallback(self, device: str, error: str, kind: str) -> str:
+        """SNMP failed: read the same information over SSH and give it to the monitor.
+        Returns "" when that worked, else the code of what stops it; never raises."""
+        cred = self.cred(device)
+        if not self.enabled or not self.fallback_on:
+            return "off"
+        if cred is None:
+            return "account"
+        if device in self.key_problems:
+            return "hostkey"                    # waits for a person
+        try:
+            if cred.user in self._proven:
+                return await self._fallback(device, cred, error, kind)
+            # one at a time until a switch accepted the account, so a wrong one is not tried everywhere
+            async with self._proving.setdefault(cred.user, asyncio.Lock()):
+                return await self._fallback(device, cred, error, kind)
+        except HostKeyProblem as p:
+            self.key_problems[device] = p
+            self._record(device, "hostkey", str(p))
+            return "hostkey"
+        except SshError as e:
+            if e.code != "unreachable":
+                self._record(device, e.code, str(e))
+            return e.code
+        except TimeoutError:
+            return "closed"
+        except ValueError as e:                 # the output is not what we know
+            self._record(device, "output", f"Could not read the ports over SSH: {e}")
+            return "output"
+        except Exception as e:
+            log.exception("SSH fallback of %s failed", device)
+            self._record(device, "error", f"The reading failed ({type(e).__name__}).")
+            return "error"
+
+    async def _fallback(self, device: str, cred: SshCredential, error: str, kind: str) -> str:
+        if device in self._rejected or self._refusals.get(cred.user, 0) >= 2:
+            return "login"
+        await asyncio.sleep(max(0.0, self._last_fallback.get(device, 0) + self.min_gap - time.time()))
+        keys, tables = FALLBACK, self.inventory.cfg
+        feed = tables.enabled and time.time() - self._last_feed.get(device, 0) >= tables.interval_seconds
+        if feed:
+            keys += ("mac", "arp")
+        dev = self.monitor.devices[device]
+        if not self.monitor._ping_ok(dev) and not await self._answers(dev.cfg):
+            return "unreachable"                # a dead switch is reported at once and takes no slot
+        try:
+            output, _ = await self._sign_in(device, cred, keys=keys)
+        finally:
+            self._last_fallback[device] = time.time()
+        self.monitor.apply_ssh_snapshot(device, snapshot(output), error, kind)
+        if feed:
+            self._last_feed[device] = time.time()
+            self._feed(device, output)
+        return ""
+
+    @staticmethod
+    async def _answers(dev) -> bool:
+        try:
+            async with asyncio.timeout(4):
+                _, writer = await asyncio.open_connection(dev.host, dev.ssh_port)
+            writer.close()
+            return True
+        except (OSError, TimeoutError):
+            return False
 
     def start(self, device: str):
         t = asyncio.create_task(self.read(device))
@@ -203,7 +293,7 @@ class SshCollector:
         groups: dict[str, list[str]] = {}
         for name in self.monitor.devices:
             cred = self.cred(name)
-            if cred is None or name in self._rejected or now - last.get(name, 0) < self.interval:
+            if cred is None or name in self._rejected or self._refusals.get(cred.user, 0) >= 2 or now - last.get(name, 0) < self.interval:
                 continue
             groups.setdefault(cred.user, []).append(name)
         for names in groups.values():
@@ -279,6 +369,7 @@ class SshCollector:
             return False
         self.keys.accept(device, p.key, by)
         del self.key_problems[device]
+        self.monitor.poll_request(device)       # SSH may take over now if SNMP is down
         self.monitor._event("warning" if p.changed else "info", device, None,
                             f"{'Changed' if p.changed else 'New'} SSH key {p.fingerprint} accepted by {by}")
         return True

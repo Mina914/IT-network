@@ -131,7 +131,7 @@ class DemoReader:
     def __init__(self, monitor, sim):
         self.monitor, self.sim = monitor, sim
 
-    async def read(self, dev, cred):
+    async def read(self, dev, cred, keys=None):
         from .sshcollect import COMMANDS
         await asyncio.sleep(0.6)
         scan = await self.sim.poll_fdb(dev)
