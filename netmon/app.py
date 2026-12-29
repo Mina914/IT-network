@@ -24,6 +24,7 @@ from .inventory import Inventory
 from .monitor import Monitor
 from .notify import Notifier
 from .patchpanels import PatchPanels
+from .terminal import TerminalManager, TerminalRefused
 from .vlans import VlanStore
 
 log = logging.getLogger("netmon")
@@ -71,6 +72,10 @@ class StaticIpIn(BaseModel):
     ip: str
     device: str = ""
     notes: str = ""
+
+
+class TerminalIn(BaseModel):
+    device: str
 
 
 class CsvIn(BaseModel):
@@ -293,6 +298,20 @@ def create_app(cfg: Config) -> FastAPI:
         monitor.add_device(d)
     _drop_service_desk(monitor)
 
+    def session_user(token: str | None) -> dict | None:
+        """The signed-in user of a session cookie (demo and auth.enabled: false: a local admin)."""
+        if cfg.auth.enabled:
+            return auth.session(token)
+        return {"username": "demo" if cfg.demo else "local", "role": "admin"}
+
+    if cfg.demo:
+        from .demo_shell import DemoConnector
+        connector = DemoConnector(monitor)
+    else:
+        from .ssh import HostKeys, SshConnector
+        connector = SshConnector(HostKeys(db), cfg.ssh.connect_timeout_seconds)
+    terminals = TerminalManager(cfg.ssh, monitor, connector, session_user, cfg.demo)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         background = []
@@ -397,6 +416,7 @@ def create_app(cfg: Config) -> FastAPI:
     app.state.verifier = None
     app.state.auth = auth
     app.state.sim = sim
+    app.state.terminals = terminals
 
     def user_of(request: Request) -> dict:
         return request.state.user
@@ -408,15 +428,14 @@ def create_app(cfg: Config) -> FastAPI:
     @app.middleware("http")
     async def security(request: Request, call_next):
         path = request.url.path
-        user = None
+        user = session_user(request.cookies.get(COOKIE))
         if cfg.auth.enabled:
-            user = auth.session(request.cookies.get(COOKIE))
             if user is None and path not in PUBLIC and not PUBLIC_FONT.fullmatch(path):
                 resp = (JSONResponse({"detail": "login required"}, 401) if path.startswith("/api/")
                         else RedirectResponse("/login", 303))
                 resp.headers.update(SECURITY_HEADERS)
                 return resp
-        request.state.user = user or {"username": "demo" if cfg.demo else "local", "role": "admin"}
+        request.state.user = user           # None only on the public pages (login)
         # every state-changing request must come from our own pages (blocks cross-site requests)
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-requested-with") != "netmon":
             resp = JSONResponse({"detail": "missing X-Requested-With header"}, 403)
@@ -463,6 +482,10 @@ def create_app(cfg: Config) -> FastAPI:
     @app.get("/maintenance")
     async def maintenance_page():
         return FileResponse(STATIC / "maintenance.html")
+
+    @app.get("/terminal")
+    async def terminal_page():
+        return FileResponse(STATIC / "terminal.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -791,6 +814,25 @@ def create_app(cfg: Config) -> FastAPI:
         if not sim:
             raise HTTPException(400, "only available in demo mode")
         return sim.fail_random_uplink(60) or {"device": None}
+
+    # ------------------------------------------------------------------ terminal
+    def _from(request: Request) -> tuple[str, bool]:
+        return request.client.host if request.client else "", request.url.scheme == "https"
+
+    @app.get("/api/terminal")
+    async def terminal_status(request: Request):
+        return terminals.status(user_of(request), *_from(request))
+
+    @app.post("/api/terminal")
+    async def terminal_ticket(body: TerminalIn, request: Request):
+        try:
+            return {"ticket": terminals.issue(user_of(request), request.cookies.get(COOKIE), body.device, *_from(request))}
+        except TerminalRefused as e:
+            raise HTTPException(e.status, str(e))
+
+    @app.websocket("/ws/terminal")
+    async def terminal_ws(sock: WebSocket):
+        await terminals.serve(sock, sock.cookies.get(COOKIE))
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
