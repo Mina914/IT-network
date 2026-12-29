@@ -54,6 +54,12 @@ auth:
   enabled: true
   session_hours: 12
 
+# Web terminal: admins open a switch in the browser and sign in with their OWN switch account.
+# NetMon never stores that password. Old switches: add  ssh_legacy: true  to their line below.
+ssh:
+  terminal: false              # true = on (needs auth.enabled, and HTTPS unless you use this PC's browser)
+  idle_minutes: 15
+
 alerts:
   alert_on: core               # alarm on uplinks, core ports, switches down, rising errors/CRC
   core_switches: []            # empty: role: core below, else detected from CDP

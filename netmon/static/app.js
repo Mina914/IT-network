@@ -611,8 +611,9 @@
     if (!name.startsWith("panel:")) {
       $("dProblems").href = `/problems?device=${encodeURIComponent(name)}`;
       $("dLatest").href = `/latest?device=${encodeURIComponent(name)}`;
+      $("dTerm").href = `/terminal?switch=${encodeURIComponent(name)}`;
     }
-    $("dProblems").hidden = $("dLatest").hidden = name.startsWith("panel:");
+    $("dProblems").hidden = $("dLatest").hidden = $("dTerm").hidden = name.startsWith("panel:");
     S.vlanFilter = null;
     if (S.swVlans && S.swVlans.dev !== name) S.swVlans = null;
     if (!name.startsWith("panel:")) loadSwitchVlans(name);

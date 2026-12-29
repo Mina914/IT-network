@@ -1,5 +1,6 @@
 """Windows desktop app: per-PC settings folder, template config, DPAPI credential store.
 DPAPI itself only exists on Windows, so it is replaced by a reversible stand-in here."""
+import re
 import pytest
 import yaml
 
@@ -28,7 +29,7 @@ def with_devices(cfg_path):
 def test_template_is_safe_and_needs_switches(tmp_path):
     cfg_path = desktop.ensure_home(tmp_path / "NetMon")
     text = cfg_path.read_text(encoding="utf-8")
-    assert "mina" not in text.lower() and "C:\\Users" not in text      # nothing personal or machine-specific
+    assert not re.search(r"\bmina\b", text.lower()) and "C:\\Users" not in text      # nothing personal or machine-specific
     with pytest.raises(ValueError, match="no devices"):
         load_config(cfg_path)
     with_devices(cfg_path)

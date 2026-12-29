@@ -45,6 +45,8 @@ class Device:
     host: str
     role: str = "access"            # core | distribution | access
     floor: int = 0
+    ssh_port: int = 22
+    ssh_legacy: bool = False        # allow SHA-1 key exchange, CBC and ssh-rsa for this old switch only
     snmp: SnmpV3 = field(default_factory=SnmpV3)
     cred: object = field(default=None, repr=False, compare=False)   # credentials.SnmpCredential
 
@@ -149,6 +151,16 @@ class VerifyCfg:
 
 
 @dataclass
+class SshCfg:
+    """Web terminal to the switches. Nobody's switch password is ever stored."""
+    terminal: bool = False                   # admins may open a terminal from the dashboard
+    idle_minutes: float = 15                 # closed after this long without typing
+    max_per_user: int = 4
+    max_total: int = 10
+    connect_timeout_seconds: float = 15
+
+
+@dataclass
 class ReportsCfg:
     """Availability report saved to a folder on a schedule (no email needed)."""
     schedule: str = "weekly"                 # daily | weekly | monthly | off
@@ -197,6 +209,7 @@ class Config:
     history: HistoryCfg = field(default_factory=HistoryCfg)
     ping: PingCfg = field(default_factory=PingCfg)
     verify: VerifyCfg = field(default_factory=VerifyCfg)
+    ssh: SshCfg = field(default_factory=SshCfg)
     patch_panels_csv: str = ""
     branding: BrandingCfg = field(default_factory=BrandingCfg)
     reports: ReportsCfg = field(default_factory=ReportsCfg)
@@ -251,6 +264,14 @@ def load_config(path: str | Path) -> Config:
     cfg.history = _dc(HistoryCfg, raw.get("history"), "history")
     cfg.ping = _dc(PingCfg, raw.get("ping"), "ping")
     cfg.verify = _dc(VerifyCfg, raw.get("verify"), "verify")
+    cfg.ssh = _dc(SshCfg, raw.get("ssh"), "ssh")
+    if cfg.ssh.terminal is not True and cfg.ssh.terminal is not False:
+        raise ValueError("ssh.terminal must be true or false")
+    if cfg.ssh.terminal and not cfg.auth.enabled:
+        raise ValueError("ssh.terminal needs auth.enabled: true (only signed-in admins may open a terminal)")
+    if not 1 <= float(cfg.ssh.idle_minutes) <= 240 or not 1 <= int(cfg.ssh.max_per_user) <= 20 \
+            or not 1 <= int(cfg.ssh.max_total) <= 50 or not 3 <= float(cfg.ssh.connect_timeout_seconds) <= 60:
+        raise ValueError("ssh: idle_minutes 1-240, max_per_user 1-20, max_total 1-50, connect_timeout_seconds 3-60")
     if int(cfg.verify.interval_seconds) and int(cfg.verify.interval_seconds) < 60:
         raise ValueError("verify.interval_seconds must be 0 (on demand only) or at least 60")
     if not 1 <= int(cfg.verify.concurrency) <= 16:
@@ -342,6 +363,8 @@ def load_config(path: str | Path) -> Config:
             host=str(d["host"]),
             role=d.get("role", "access"),
             floor=int(d.get("floor", 0)),
+            ssh_port=int(d.get("ssh_port", 22)),
+            ssh_legacy=d.get("ssh_legacy", False) is True,
             snmp=_snmp_from(d.get("snmp"), defaults),
         ))
     if not cfg.demo and not cfg.devices:

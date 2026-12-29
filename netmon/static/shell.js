@@ -52,6 +52,7 @@
     pulse: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
     full: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
     layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
+    term: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3M12 15h5"/>',
     mark: '<circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M11 6.9 6.1 16M13 6.9l4.9 9.1M7.2 18h9.6"/>',
   };
   const icon = (n, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
@@ -62,6 +63,7 @@
       { key: "command", label: "Command center", href: "/", icon: "radar", hint: "Live topology, incidents and fleet" },
       { key: "problems", label: "Problems", href: "/problems", icon: "alert", hint: "Every problem with severity and history" },
       { key: "latest", label: "Latest data", href: "/latest", icon: "activity", hint: "Last value of every monitored item" },
+      { key: "terminal", label: "Terminal", href: "/terminal", icon: "term", hint: "Work on a switch over SSH" },
       { key: "maintenance", label: "Maintenance", href: "/maintenance", icon: "wrench", hint: "Silence alarms during planned work" },
       { key: "vlans", label: "VLANs", href: "/vlans", icon: "layers", hint: "VLAN and static IP reference list" },
     ] },

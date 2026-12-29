@@ -95,11 +95,35 @@ interface GigabitEthernet1/0/5
  description F1 Room 101 PC
 ```
 
-## 5. Firewall rules on the NetMon server
+## 5. SSH for the NetMon terminal (optional)
+
+Only needed when `ssh.terminal: true`. People sign in with their own switch accounts, so NetMon needs no
+account here. **Adding an access list to the VTY lines can lock you out**: put your own management
+addresses in it first, and keep a second session open while you test.
+
+```
+ip ssh version 2
+! only if "show ip ssh" says SSH is disabled:
+! crypto key generate rsa modulus 2048
+!
+ip access-list standard VTY-ACCESS
+ permit host 10.10.0.50
+ permit <your management PCs>
+!
+line vty 0 15
+ transport input ssh
+ access-class VTY-ACCESS in
+```
+
+`show ip ssh` lists the key and algorithms. To check the fingerprint NetMon shows, compare it once with
+another SSH client you already trust for that switch.
+
+## 6. Firewall rules on the NetMon server
 
 | Direction | Protocol/port | Purpose |
 |---|---|---|
 | server → switches | UDP 161 | SNMP polling |
+| server → switches | TCP 22 | terminal (optional) |
 | switches → server | UDP 5514 | syslog |
 | users → server | TCP 8080 | dashboard |
 | server → mail / Internet | TCP 587, TCP 443 | email, Teams |

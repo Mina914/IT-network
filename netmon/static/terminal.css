@@ -1,0 +1,45 @@
+/* Web terminal page. Needs ui.css and vendor/xterm.css. */
+.tm-page { display: flex; flex-direction: column; min-height: calc(100vh - var(--bar-h)); min-height: calc(100dvh - var(--bar-h)); }
+.tm[hidden], .tm-off[hidden], .tm-tools[hidden] { display: none; }
+.tm { flex: 1; display: flex; flex-direction: column; min-height: 420px; overflow: hidden; }
+.tm-tools { display: inline-flex; gap: var(--s2); }
+.tm-tools kbd { color: var(--text-3); font-size: var(--fs-0); }
+
+.tm-tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--bg-rail); }
+.tm-tabs:empty { display: none; }
+.tm-tab { display: inline-flex; align-items: center; border-right: 1px solid var(--line); flex: none; }
+.tm-tab button { height: 40px; border: 0; background: transparent; color: var(--text-3); font: 500 var(--fs-1)/1 var(--font); cursor: pointer; }
+.tm-tab [role="tab"] { display: inline-flex; align-items: center; gap: 8px; padding: 0 4px 0 16px; }
+.tm-tab .x { width: 32px; font-size: var(--fs-3); }
+.tm-tab button:hover { color: var(--text); }
+.tm-tab.on { background: var(--surface); box-shadow: inset 0 2px 0 var(--accent); }
+.tm-tab.on [role="tab"] { color: var(--text); }
+.tm-tab i { width: 7px; height: 7px; border-radius: 2px; background: var(--unk); }
+.tm-tab.live i { background: var(--ok); }
+.tm-tab.ended i { background: var(--line-3); }
+
+.tm-panes { position: relative; flex: 1; min-height: 0; }
+.tm-pane { position: absolute; inset: 0; }
+.tm-pane[hidden] { display: none; }
+.tm-screen { position: absolute; inset: 12px 4px 8px 16px; }
+.tm-pane .xterm { height: 100%; }
+.tm-pane .xterm-viewport { background: transparent !important; }
+
+.tm-over { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s4); overflow: auto; background: var(--surface); z-index: 12; }
+.tm-over[hidden] { display: none; }
+.tm-card { width: min(440px, 100%); display: flex; flex-direction: column; gap: 16px; }
+.tm-card h3 { margin: 0; font-size: var(--fs-4); font-weight: 600; }
+.tm-card p { margin: 0; color: var(--text-3); text-wrap: pretty; }
+.tm-card label { display: flex; flex-direction: column; gap: 8px; color: var(--text-3); font-size: var(--fs-1); }
+.tm-card .input { height: 40px; }
+.tm-card .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.tm-card .btn { height: 40px; }
+.tm-err { color: var(--crit) !important; }
+.tm-key { margin: 0; display: grid; gap: 4px; }
+.tm-key dt { color: var(--text-3); font-size: var(--fs-1); }
+.tm-key dd { margin: 0 0 8px; font: 400 var(--fs-1)/1.5 var(--mono); color: var(--cool); overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .tm-tools kbd { display: none; }
+  .tm-tools.end { margin-left: 0; }
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>NetMon · Terminal</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2315191c'/><g fill='none' stroke='%23f7b83d' stroke-width='2.2' stroke-linecap='round'><circle cx='16' cy='8.5' r='2.6'/><circle cx='8' cy='23' r='2.6'/><circle cx='24' cy='23' r='2.6'/><path d='M14.8 10.8 9.2 20.6M17.2 10.8l5.6 9.8M10.6 23h10.8'/></g></svg>">
+<link rel="preload" href="/static/fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ui.css">
+<link rel="stylesheet" href="/static/vendor/xterm.css">
+<link rel="stylesheet" href="/static/terminal.css">
+<script src="/static/brand.js"></script>
+</head>
+<body data-page="terminal">
+<main class="page tm-page">
+  <div class="page-head">
+    <div class="grow"><h2>Terminal</h2><p>Work on a switch over SSH with your own switch account. What you type goes straight to the switch, so changes are live. NetMon keeps no password and does not record what you type.</p></div>
+  </div>
+  <section class="panel tm-off" id="tmOff" hidden><div class="empty-state"><b>The terminal is not available</b><span id="tmWhy"></span></div></section>
+  <section class="panel tm" id="tm" hidden>
+    <div class="toolbar">
+      <label class="field">Switch <select id="tmSwitch" class="input"></select></label>
+      <button class="btn primary" id="tmNew">Open terminal</button>
+      <span class="muted small" id="tmMsg" role="status"></span>
+      <span class="end tm-tools" id="tmTools" hidden>
+        <button class="btn sm" id="tmBreak" title="Stop a running ping, traceroute or name lookup">Break <kbd>Ctrl Shift 6</kbd></button>
+        <button class="btn sm" id="tmClose">Disconnect</button>
+        <button class="btn sm" id="tmAgain">Connect again</button>
+      </span>
+    </div>
+    <div class="tm-tabs" id="tmTabs" role="tablist" aria-label="Open terminals"></div>
+    <div class="tm-panes" id="tmPanes"><div class="empty-state" id="tmEmpty"><b>No terminal open</b><span>Choose a switch above, then sign in with your switch account.</span></div></div>
+  </section>
+</main>
+<script src="/static/shell.js"></script>
+<script src="/static/vendor/xterm.min.js"></script>
+<script src="/static/vendor/xterm-addon-fit.min.js"></script>
+<script src="/static/terminal.js"></script>
+</body>
+</html>
