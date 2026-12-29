@@ -85,6 +85,8 @@ auth:
 ssh:
   terminal: false              # true = on (needs auth.enabled, and HTTPS unless you use this PC's browser)
   idle_minutes: 15
+  collect: false               # true = read fixed "show" commands with NetMon's own read-only account
+  collect_hours: 6             # (save it first: ssh-credentials, see the README)
 
 # Warnings (orange alarms). Link-down and device-down are always critical.
 thresholds:

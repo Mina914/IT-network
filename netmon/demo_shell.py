@@ -123,3 +123,37 @@ class DemoShell:
                 self._say(f"{v:<6}{', '.join([p.name for p in ports if p.vlan == v][:6])}\r\n")
         else:
             self._say("% Not part of the demo\r\n")
+
+
+class DemoReader:
+    """Pretend SSH readings built from the simulated switches."""
+
+    def __init__(self, monitor, sim):
+        self.monitor, self.sim = monitor, sim
+
+    async def read(self, dev, cred):
+        from .sshcollect import COMMANDS
+        await asyncio.sleep(0.6)
+        scan = await self.sim.poll_fdb(dev)
+        ports = self.monitor.devices[dev.name].ports
+        dotted = lambda mac: ".".join(mac.replace(":", "")[i:i + 4] for i in (0, 4, 8))
+        shell = DemoShell(self.monitor, dev.name)
+        out = {}
+        for key, (_, command) in COMMANDS.items():
+            shell.out = asyncio.Queue()
+            if key == "mac":
+                text = "Vlan    Mac Address       Type        Ports\n" + "\n".join(
+                    f"{vlan or 1:>4}    {dotted(mac)}    DYNAMIC     {ports[i].name}"
+                    for mac, vlan, i in scan["macs"] if i in ports)
+            elif key == "arp":
+                text = "Protocol  Address          Age (min)  Hardware Addr   Type   Interface\n" + "\n".join(
+                    f"Internet  {ip:<16} 5  {dotted(mac)}  ARPA   Vlan10" for ip, mac in scan["arp"])
+            else:
+                shell._show(command.split()[1:])
+                text = shell.out.get_nowait().decode()
+                while not shell.out.empty():
+                    text += shell.out.get_nowait().decode()
+                if key in ("interfaces", "trunk") or "Not part" in text:
+                    text = "% Invalid input detected (not part of the demo)"
+            out[key] = text.replace("\r\n", "\n").strip("\n")
+        return out, False

@@ -95,10 +95,10 @@ interface GigabitEthernet1/0/5
  description F1 Room 101 PC
 ```
 
-## 5. SSH for the NetMon terminal (optional)
+## 5. SSH (optional): terminal and read-only information
 
-Only needed when `ssh.terminal: true`. People sign in with their own switch accounts, so NetMon needs no
-account here. **Adding an access list to the VTY lines can lock you out**: put your own management
+Needed for `ssh.terminal: true` and `ssh.collect: true`. In the terminal, people sign in with their own
+switch accounts. **Adding an access list to the VTY lines can lock you out**: put your own management
 addresses in it first, and keep a second session open while you test.
 
 ```
@@ -115,6 +115,13 @@ line vty 0 15
  access-class VTY-ACCESS in
 ```
 
+For `ssh.collect`, add an account that can only look (privilege 1). Do not give it an enable password or
+privilege 15; NetMon shows a note if the account could change the switch. With TACACS+ or RADIUS, create it there.
+
+```
+username netmon-ro privilege 1 secret <a long password>
+```
+
 `show ip ssh` lists the key and algorithms. To check the fingerprint NetMon shows, compare it once with
 another SSH client you already trust for that switch.
 
@@ -123,7 +130,7 @@ another SSH client you already trust for that switch.
 | Direction | Protocol/port | Purpose |
 |---|---|---|
 | server → switches | UDP 161 | SNMP polling |
-| server → switches | TCP 22 | terminal (optional) |
+| server → switches | TCP 22 | terminal and SSH information (optional) |
 | switches → server | UDP 5514 | syslog |
 | users → server | TCP 8080 | dashboard |
 | server → mail / Internet | TCP 587, TCP 443 | email, Teams |

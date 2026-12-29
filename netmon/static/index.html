@@ -163,6 +163,23 @@
           <tbody id="dVlansBody"></tbody>
         </table></div>
       </details>
+      <details class="sw-vlans sw-ssh" id="dSsh" hidden>
+        <summary><b>Information over SSH</b> <span class="muted small" id="dSshSub"></span></summary>
+        <div class="ssh-body">
+          <div class="ssh-note" id="sshNote" hidden></div>
+          <div class="ssh-key" id="sshKey" hidden>
+            <p id="sshKeyText"></p><code id="sshKeyFp"></code>
+            <button class="btn sm primary" id="sshAccept">Accept the key and read</button>
+          </div>
+          <div class="ssh-tools">
+            <label class="field">Show <select class="input" id="sshCmd"></select></label>
+            <div class="search"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="sshFilter" class="input" placeholder="Only lines with…" aria-label="Only lines with"></div>
+            <span class="muted small" id="sshAge"></span>
+            <button class="btn sm" id="sshRead">Read now</button>
+          </div>
+          <pre class="ssh-out" id="sshOut" tabindex="0" aria-label="Output of the switch"></pre>
+        </div>
+      </details>
       <div id="portView" class="port-view" hidden>
         <div class="pv-head">
           <button class="btn sm ghost" id="pvBack"><svg aria-hidden="true" class="ico sm" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>All ports</button>

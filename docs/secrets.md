@@ -13,6 +13,7 @@ NetMon follows these rules:
 | Desktop app keys stay on one PC | `provider: windows` keeps the SNMPv3 keys in `%LOCALAPPDATA%\NetMon\snmp-credentials.dat`, encrypted with Windows DPAPI for the Windows user who saved them. They are typed in with a hidden prompt (`NetMon.exe snmp-credentials`), never stored in plain text, and can't be opened on another PC or by another user. |
 | Secrets never logged or shown | Values are wrapped in `Secret`, which prints as `***`. Database errors are scrubbed. `httpx` URL logging is turned off. Core dumps are disabled in the service. |
 | Switch passwords are never kept | The terminal (`ssh.terminal`) uses the password a person types for one SSH login, held in memory as `Secret`. It is never written to the database, a log or an API answer (a test checks this), and the switch's SSH key is checked before it is sent. |
+| NetMon's own SSH account | Only for `ssh.collect`: a read-only switch account, kept like the SNMPv3 keys: `ssh-credentials.dat` (Windows DPAPI) or the secrets database. If it is missing, only SSH collection stays off. |
 | Fail closed | If any switch has no valid authPriv credential, NetMon does not start. The error names the switch, never the key. |
 | No monitoring data to external services | Email and Teams are off. Enabling them requires `alerts.security_exception`. The dashboard loads no external scripts or fonts (vis-network is bundled). |
 
@@ -54,6 +55,15 @@ CREATE TABLE netmon_snmp_credentials (
     PRIMARY KEY (device_name)
 );
 
+-- Optional, only for ssh.collect: NetMon's read-only switch account ('*' = every switch).
+-- Read with secrets.ssh_query (default: device_name, ssh_user, ssh_password where enabled = 1).
+CREATE TABLE netmon_ssh_credentials (
+    device_name  VARCHAR(64)  PRIMARY KEY,
+    ssh_user     VARCHAR(64)  NOT NULL,
+    ssh_password VARCHAR(256) NOT NULL,
+    enabled      SMALLINT     NOT NULL DEFAULT 1
+);
+
 -- Optional, only needed if email/Teams are enabled under a security exception.
 -- Names used: smtp_password, teams_webhook
 CREATE TABLE netmon_secrets (
@@ -61,7 +71,7 @@ CREATE TABLE netmon_secrets (
     value VARCHAR(2048) NOT NULL
 );
 
-GRANT SELECT ON netmon_snmp_credentials, netmon_secrets TO netmon_ro;
+GRANT SELECT ON netmon_snmp_credentials, netmon_ssh_credentials, netmon_secrets TO netmon_ro;
 ```
 
 If your database encrypts these columns (column encryption, a view that decrypts with a

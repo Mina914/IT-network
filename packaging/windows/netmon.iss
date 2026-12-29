@@ -41,6 +41,7 @@ Name: "{group}\NetMon demo"; Filename: "{app}\NetMon.exe"; Parameters: "--demo";
 Name: "{group}\NetMon setup"; Filename: "{app}\NetMon.exe"; Parameters: "setup"; Comment: "Switches, SNMP credentials and your login"
 Name: "{group}\NetMon settings (config.yaml)"; Filename: "{app}\NetMon.exe"; Parameters: "settings"
 Name: "{group}\NetMon SNMP credentials"; Filename: "{app}\NetMon.exe"; Parameters: "snmp-credentials"
+Name: "{group}\NetMon SSH account"; Filename: "{app}\NetMon.exe"; Parameters: "ssh-credentials"; Comment: "NetMon's read-only switch account for SSH collection"
 Name: "{group}\NetMon settings folder"; Filename: "{app}\NetMon.exe"; Parameters: "folder"
 Name: "{group}\Uninstall NetMon"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\NetMon"; Filename: "{app}\NetMon.exe"; Tasks: desktopicon

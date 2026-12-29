@@ -7,6 +7,8 @@
     python -m netmon -c config.yaml cert --host 10.6.2.67 --host netmon.corp.local    HTTPS certificate
     python -m netmon -c config.yaml snmp-credentials [set|list|remove] [--device NAME]
                                                     (secrets.provider: windows, desktop app)
+    python -m netmon -c config.yaml ssh-credentials [set|list|remove] [--device NAME]
+                                                    (NetMon's read-only switch account, Windows only)
 """
 import argparse
 import getpass
@@ -167,6 +169,38 @@ def snmp_credentials_command(args):
         raise SystemExit(f"error: {e}")
 
 
+def ssh_credentials_command(args):
+    """Save NetMon's read-only switch account on this PC, encrypted for this Windows user (DPAPI)."""
+    from pathlib import Path
+
+    import yaml
+
+    from .credentials import Secret, SecretsError, SshCredential, WindowsSshStore, ssh_credentials_path
+
+    path = Path(args.config)
+    raw = (yaml.safe_load(path.read_text(encoding="utf-8-sig")) or {}) if path.is_file() else {}
+    store = WindowsSshStore(ssh_credentials_path(Config(secrets=dict(raw.get("secrets") or {}),
+                                                        config_dir=str(path.resolve().parent))))
+    device = args.device or "*"
+    try:
+        if args.action == "list":
+            print("\n".join(("all switches (default)" if n == "*" else n) for n in store.saved_names()) or "nothing saved yet")
+            return
+        if args.action == "remove":
+            print("removed" if store.remove(device) else "nothing saved for that")
+            return
+        print(f"NetMon's own switch account for {'every switch' if device == '*' else device}. Use a READ-ONLY account")
+        print("(privilege 1), not your own. It is saved on this PC, encrypted for your Windows account only.")
+        user = _ask("SSH user name")
+        pw = getpass.getpass("Password (not shown): ")
+        if pw != getpass.getpass("Repeat it: "):
+            raise SystemExit("passwords do not match")
+        store.save_ssh(device, SshCredential(user, Secret(pw)))
+        print("saved. Set ssh.collect: true in config.yaml and restart NetMon.")
+    except SecretsError as e:
+        raise SystemExit(f"error: {e}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="netmon", description="Live network monitor for Cisco switches")
     ap.add_argument("-c", "--config", default="config.yaml", help="path to config.yaml")
@@ -184,6 +218,9 @@ def main(argv=None):
     s = sub.add_parser("snmp-credentials", help="save SNMPv3 credentials on this PC (secrets.provider: windows)")
     s.add_argument("action", nargs="?", choices=["set", "list", "remove"], default="set")
     s.add_argument("--device", help="one switch's name (default: every switch)")
+    h = sub.add_parser("ssh-credentials", help="save NetMon's read-only switch account for SSH collection (Windows)")
+    h.add_argument("action", nargs="?", choices=["set", "list", "remove"], default="set")
+    h.add_argument("--device", help="one switch's name (default: every switch)")
     args = ap.parse_args(argv)
 
     if args.cmd == "user":
@@ -192,6 +229,8 @@ def main(argv=None):
         return cert_command(args)
     if args.cmd == "snmp-credentials":
         return snmp_credentials_command(args)
+    if args.cmd == "ssh-credentials":
+        return ssh_credentials_command(args)
 
     import uvicorn
 

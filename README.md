@@ -40,6 +40,7 @@ A small, self-hosted monitoring system for Cisco switches:
 | **HTTPS** | `python -m netmon -c config.yaml cert --host <server-ip>` creates a certificate; set `web.tls_cert` and `web.tls_key` in the config. Login cookies then only travel encrypted. |
 | **Command center** | One interface for every page: a sidebar, live status in the top bar, a status strip (switches, uplinks, ports, problems by severity), the CDP topology, an incident stream with acknowledge, and a fleet matrix with every switch's ports and vitals. Click any switch for the inspector (faceplate, vitals, ports, graphs). **Ctrl K** (or **/**) searches switches, pages and devices. |
 | **Terminal** | `/terminal`, or **Terminal** on any switch: work on the switch over SSH in the browser, one tab per switch. Admins only, off by default. Everyone signs in with their own switch account. See [Terminal](#terminal). |
+| **Information over SSH** | On each switch: port details, inventory and serial numbers, switch log, MAC and ARP tables, spanning tree, port channels and more, read with fixed `show` commands every 6 hours or with **Read now**. Off by default. See [Information over SSH](#information-over-ssh). |
 | **Look** | Dark and light themes, a **wall display** mode for NOC screens and TVs (press **W**), works on phones, and your company name, colour and logo (`branding:` in the config). Fonts and icons are bundled, so nothing is loaded from the internet. |
 
 Config backup over SSH is **not included**. It needs a high-privilege account and would store secrets that are in the configuration, so it waits for security approval.
@@ -270,6 +271,23 @@ ssh:
 
 The switch needs SSH on, and its VTY access list must allow the NetMon PC:
 [docs/cisco-switch-config.md](docs/cisco-switch-config.md).
+
+### Information over SSH
+
+SNMP stays the source of statuses and alarms. SSH adds the text an engineer would look at, and fills
+**Find device** with the MAC and ARP tables of switches SNMP cannot read. It never raises or clears an alarm.
+
+1. Create a **read-only account** on the switches ([docs/cisco-switch-config.md](docs/cisco-switch-config.md), section 5).
+2. Save it on the NetMon PC: `python -m netmon -c config.yaml ssh-credentials` (or `NetMon.exe ssh-credentials`;
+   add `--device NAME` for one switch). It is encrypted with Windows DPAPI. With the secrets database, use the
+   table in [docs/secrets.md](docs/secrets.md) instead.
+3. Set `ssh.collect: true` in `config.yaml` and restart NetMon.
+4. Open a switch, then **Information over SSH**, and accept its SSH key once.
+
+NetMon can only send the `show` commands listed in `netmon/sshcollect.py`. It does not read the
+configuration (`show running-config`), because that holds secrets. A rejected login is not repeated by the
+schedule, and after two switches reject the account it is not tried on the others, so it is not locked out.
+After you correct the account, restart NetMon and press **Read now**. Only admins see the output.
 
 ### Verify: proof that NetMon shows the truth
 
