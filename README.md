@@ -32,16 +32,17 @@ A small, self-hosted monitoring system for Cisco switches:
 | **Speed and duplex** | A warning when an uplink or core port links slower than it normally does (10G → 1G after a re-plug) or runs half duplex. A lower speed that stays for a day becomes the new normal. |
 | **Discards** | Dropped packets on uplinks and core ports (ifIn/OutDiscards), with the same "keeps growing" rule as CRC errors: congestion before users complain. |
 | **SFP light levels** | Receive and transmit power (dBm) of every optic that reports it, with a warning near the switch's own low limit: a dirty connector or dying SFP is found before the link drops. |
-| **Config change detection** | "Configuration changed on OC-F2-SW2 at 10:42 by admin (not saved yet)", read with read-only SNMP (CISCO-CONFIG-MAN-MIB) and syslog `%SYS-5-CONFIG_I`. No SSH or write access. Compliance flags switches with unsaved changes. |
+| **Config change detection** | "Configuration changed on OC-F2-SW2 at 10:42 by admin (not saved yet)", read with read-only SNMP (CISCO-CONFIG-MAN-MIB) and syslog `%SYS-5-CONFIG_I`. No write access. Compliance flags switches with unsaved changes. |
 | **Maintenance windows** | `/maintenance`: pick switches, a start and a length. Their problems are shown with a MAINTENANCE tag but make no sound and send nothing; a problem still open when the window ends becomes a normal problem. |
 | **Traffic baseline** | A warning when an uplink carries far more (or far less) than it usually does at that hour of the week, learned from the hourly history (needs 3 weeks). |
 | **Capacity and free ports** | The report shows each uplink's 95th percentile, its 30-day trend and when it would reach 80%, plus access ports not used for 30 days. |
 | **Scheduled reports** | The availability report is saved as an HTML file every week (`reports:` in the config); the report page lists them. |
 | **HTTPS** | `python -m netmon -c config.yaml cert --host <server-ip>` creates a certificate; set `web.tls_cert` and `web.tls_key` in the config. Login cookies then only travel encrypted. |
 | **Command center** | One interface for every page: a sidebar, live status in the top bar, a status strip (switches, uplinks, ports, problems by severity), the CDP topology, an incident stream with acknowledge, and a fleet matrix with every switch's ports and vitals. Click any switch for the inspector (faceplate, vitals, ports, graphs). **Ctrl K** (or **/**) searches switches, pages and devices. |
+| **Terminal** | `/terminal`, or **Terminal** on any switch: work on the switch over SSH in the browser, one tab per switch. Admins only, off by default. Everyone signs in with their own switch account. See [Terminal](#terminal). |
 | **Look** | Dark and light themes, a **wall display** mode for NOC screens and TVs (press **W**), works on phones, and your company name, colour and logo (`branding:` in the config). Fonts and icons are bundled, so nothing is loaded from the internet. |
 
-Config backup over SSH is **not included**. It needs write-level access and a new dependency, so it waits for security approval.
+Config backup over SSH is **not included**. It needs a high-privilege account and would store secrets that are in the configuration, so it waits for security approval.
 
 ![Command center](docs/img/dashboard.png)
 ![Switch inspector](docs/img/switch-ports.png)
@@ -243,6 +244,32 @@ snmp-server group <your-group> v3 priv read <your-view> context vlan- match pref
 MACs are shown on the access port they are plugged into: uplinks, trunks and links to other
 monitored switches are skipped, but a port with an IP phone (CDP neighbour) still counts, so
 the PC behind the phone is found. IP addresses come from the core switch ARP table.
+
+### Terminal
+
+Off by default. To use it, set this in `config.yaml` and restart NetMon:
+
+```yaml
+ssh:
+  terminal: true
+```
+
+- **Who:** signed-in NetMon **admins**, only to switches listed in `config.yaml`. NetMon refuses a terminal
+  over plain HTTP from another PC: use the browser on the NetMon PC, or turn on HTTPS.
+- **Your own account:** each terminal asks for your switch user name and password. NetMon uses them for one
+  login and forgets them, so the switch's own logs show who made a change. A wrong password is tried once.
+- **What is recorded:** who opened a terminal, to which switch, from where and for how long (event log).
+  What you type and see is **not** recorded, because it can contain passwords.
+- **The switch's identity:** the first connection shows the SSH key fingerprint to accept. If a switch later
+  shows another key, NetMon stops before sending your password and asks an admin.
+- **It closes** after 15 minutes without typing, when you sign out of NetMon, or when you close the page.
+- **Keys:** **Ctrl Shift 6** (or the Break button) stops a running ping or name lookup. Ctrl C copies when
+  text is selected, and Ctrl V pastes.
+- **Old switches** that only offer SHA-1 key exchange, CBC ciphers or `ssh-rsa` need `ssh_legacy: true` on
+  their line under `devices:`. NetMon says so when that is the reason.
+
+The switch needs SSH on, and its VTY access list must allow the NetMon PC:
+[docs/cisco-switch-config.md](docs/cisco-switch-config.md).
 
 ### Verify: proof that NetMon shows the truth
 

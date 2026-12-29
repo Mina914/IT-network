@@ -10,7 +10,7 @@ ROOT = Path(SPECPATH).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 hidden = (collect_submodules("netmon") + collect_submodules("uvicorn") + collect_submodules("pysnmp")
-          + ["sqlite3"])                       # secrets.driver: sqlite3 is imported by name at run time
+          + collect_submodules("asyncssh") + ["sqlite3"])                       # secrets.driver: sqlite3 is imported by name at run time
 datas = (collect_data_files("netmon", includes=["static/**/*", "desktop/*.yaml"])
          + collect_data_files("pysnmp", include_py_files=True, includes=["smi/mibs/**/*.py"]))
 

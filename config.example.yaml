@@ -80,6 +80,12 @@ auth:
   max_failures: 5              # failed logins before a 10-minute lock-out
   lockout_minutes: 10
 
+# Web terminal: admins open a switch in the browser and sign in with their OWN switch account.
+# NetMon never stores that password. Old switches: add  ssh_legacy: true  to their line below.
+ssh:
+  terminal: false              # true = on (needs auth.enabled, and HTTPS unless you use this PC's browser)
+  idle_minutes: 15
+
 # Warnings (orange alarms). Link-down and device-down are always critical.
 thresholds:
   cpu_percent: 90
@@ -174,5 +180,6 @@ devices:
   - { name: F4-SW2,   host: 10.10.4.12, role: access, floor: 4 }
   - { name: F5-SW1,   host: 10.10.5.11, role: access, floor: 5 }
   - { name: F5-SW2,   host: 10.10.5.12, role: access, floor: 5 }
+  # - { name: OLD-SW, host: 10.10.9.1, role: access, floor: 9, ssh_legacy: true, ssh_port: 22 }
   # A switch with its own credential: add a row with device_name = OLD-SW in the
   # secrets database; rows with device_name = '*' are the default for all switches.

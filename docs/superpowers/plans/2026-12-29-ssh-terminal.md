@@ -18,20 +18,20 @@ logged; CSP unchanged; assets local; alarm policy unchanged; tests use a local f
 
 ## PR 1: SSH core and terminal
 
-- [ ] **Config** (`netmon/config.py`, `tests/test_ssh.py`): `SshCfg(terminal=False, idle_minutes=15,
+- [x] **Config** (`netmon/config.py`, `tests/test_ssh.py`): `SshCfg(terminal=False, idle_minutes=15,
   max_per_user=4, max_total=10, connect_timeout_seconds=15)`, `Device.ssh_port=22`,
   `Device.ssh_legacy=False`. `ssh.terminal: true` with `auth.enabled: false` is refused.
-- [ ] **SSH core** (`netmon/ssh.py`, `tests/test_ssh.py`): `HostKeys(db)` with `get/accept`,
+- [x] **SSH core** (`netmon/ssh.py`, `tests/test_ssh.py`): `HostKeys(db)` with `get/accept`,
   `SshConnector(keys, timeout).open(dev, username, password, cols, rows) -> SshShell`,
   `HostKeyProblem(fingerprint, changed, previous)`, `SshError(message, code)`. `SshShell` has
   `read/write/resize/close`.
-- [ ] **Terminal** (`netmon/terminal.py`, `tests/test_terminal.py`): `TerminalManager` with one-time
+- [x] **Terminal** (`netmon/terminal.py`, `tests/test_terminal.py`): `TerminalManager` with one-time
   tickets (30 s), limits, idle timeout, session re-check, events. `GET/POST /api/terminal`,
   `/ws/terminal`, `/terminal`.
-- [ ] **Demo** (`netmon/demo_shell.py`): a pretend IOS prompt, no network.
-- [ ] **Page** (`netmon/static/terminal.{html,js,css}`, `vendor/xterm*`): tabs, sign-in form, host key
+- [x] **Demo** (`netmon/demo_shell.py`): a pretend IOS prompt, no network.
+- [x] **Page** (`netmon/static/terminal.{html,js,css}`, `vendor/xterm*`): tabs, sign-in form, host key
   question, Break key. "Terminal" button in the switch inspector, navigation entry.
-- [ ] **Docs and packaging**: README, CLAUDE.md rule, switch config, config examples, PyInstaller.
+- [x] **Docs and packaging**: README, CLAUDE.md rule, switch config, config examples, PyInstaller.
 
 ## PR 2: SSH collection
 
