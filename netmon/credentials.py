@@ -71,6 +71,21 @@ class SnmpCredential:
     priv_key: Secret
 
 
+@dataclass(frozen=True)
+class SshCredential:
+    """NetMon's own read-only switch account (SSH collection). Never a person's account."""
+    user: str
+    password: Secret
+
+
+def validate_ssh_credential(c: SshCredential, where: str) -> SshCredential:
+    if not c.user or not c.user.isprintable() or len(c.user) > 64:
+        raise SecretsError(f"{where}: SSH user name is empty or not valid")
+    if not c.password or not c.password.reveal().isprintable():
+        raise SecretsError(f"{where}: SSH password is empty or has characters a switch cannot take")
+    return c
+
+
 def validate_credential(c: SnmpCredential, where: str, allow_weak_crypto: bool = False) -> SnmpCredential:
     """Enforce SNMPv3 authPriv. `where` names the device; never the key."""
     auth, priv = c.auth_protocol.upper(), c.priv_protocol.upper()
@@ -101,6 +116,10 @@ class SecretsProvider:
         """Other secrets, e.g. 'smtp_password', 'teams_webhook'."""
         return {}
 
+    def ssh_credentials(self) -> dict[str, SshCredential]:
+        """{device name or '*': NetMon's read-only switch account}; asked only when ssh.collect is on."""
+        return {}
+
 
 class MockProvider(SecretsProvider):
     """Development only. Obviously fake values; matches docs/dev-snmpd.conf."""
@@ -112,6 +131,9 @@ class MockProvider(SecretsProvider):
     def snmp_credentials(self):
         return {"*": SnmpCredential(self.USER, "SHA256", Secret(self.AUTH_KEY), "AES", Secret(self.PRIV_KEY))}
 
+    def ssh_credentials(self):
+        return {"*": SshCredential("netmon-dev", Secret("mock-ssh-password-DEV-ONLY"))}
+
     def named_secrets(self):
         return {"smtp_password": Secret("mock-smtp-password-DEV-ONLY"),
                 "teams_webhook": Secret("http://127.0.0.1:9/mock-teams-webhook")}
@@ -121,6 +143,7 @@ DEFAULT_SNMP_QUERY = (
     "SELECT device_name, snmp_user, auth_protocol, auth_key, priv_protocol, priv_key "
     "FROM netmon_snmp_credentials WHERE enabled = 1"
 )
+DEFAULT_SSH_QUERY = "SELECT device_name, ssh_user, ssh_password FROM netmon_ssh_credentials WHERE enabled = 1"
 DEFAULT_SECRETS_QUERY = "SELECT name, value FROM netmon_secrets"
 
 
@@ -184,6 +207,7 @@ class DatabaseProvider(SecretsProvider):
         self.password_file = cfg.get("password_file", "netmon-db-password")
         self.password_arg = cfg.get("password_arg", "password")
         self.snmp_query = cfg.get("snmp_query", DEFAULT_SNMP_QUERY)
+        self.ssh_query = cfg.get("ssh_query", DEFAULT_SSH_QUERY)
         self.secrets_query = cfg.get("secrets_query", DEFAULT_SECRETS_QUERY)
         allowed = list(cfg.get("allowed_hosts") or [])
         host = self.connect_args.get("host") or self.connect_args.get("server")
@@ -192,8 +216,15 @@ class DatabaseProvider(SecretsProvider):
         self._rows = None
 
     def _load(self):
-        if self._rows is not None:
-            return self._rows
+        if self._rows is None:
+            self._rows = self._read(self.snmp_query, self.secrets_query)
+        return self._rows
+
+    def ssh_credentials(self):
+        rows, _ = self._read(self.ssh_query, None)
+        return {str(d or "*"): SshCredential(str(u or ""), Secret(str(p or ""))) for d, u, p in (r[:3] for r in rows)}
+
+    def _read(self, query: str, optional_query: str | None):
         pw = _read_password_file(self.password_file) if self.password_file else None
         try:
             mod = importlib.import_module(self.driver)
@@ -206,17 +237,16 @@ class DatabaseProvider(SecretsProvider):
         try:
             conn = mod.connect(**args)
             cur = conn.cursor()
-            cur.execute(self.snmp_query)
-            snmp_rows = cur.fetchall()
+            cur.execute(query)
+            rows = cur.fetchall()
             other = []
-            if self.secrets_query:
+            if optional_query:
                 try:
-                    cur.execute(self.secrets_query)
+                    cur.execute(optional_query)
                     other = cur.fetchall()
                 except Exception:
                     other = []          # the table for alert secrets is optional
-            self._rows = (snmp_rows, other)
-            return self._rows
+            return rows, other
         except SecretsError:
             raise
         except Exception as e:
@@ -261,7 +291,7 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
     ok = fn(ctypes.byref(src), None, None, None, None, 0x1, ctypes.byref(out))   # 0x1 = no UI
     if not ok:
         raise SecretsError("Windows could not " + ("encrypt" if protect else "decrypt") +
-                           " the SNMP credentials (they only open for the Windows user who saved them)")
+                           " the saved credentials (they only open for the Windows user who saved them)")
     try:
         return ctypes.string_at(out.pbData, out.cbData)
     finally:
@@ -288,7 +318,7 @@ class WindowsProvider(SecretsProvider):
         except SecretsError:
             raise
         except Exception:
-            raise SecretsError(f"{self.path.name} is damaged; save the SNMP credentials again") from None
+            raise SecretsError(f"{self.path.name} is damaged; save the credentials again") from None
         return raw if isinstance(raw, dict) else {}
 
     def snmp_credentials(self):
@@ -299,11 +329,14 @@ class WindowsProvider(SecretsProvider):
                                      r["priv_protocol"], Secret(r["priv_key"])) for name, r in rows.items()}
 
     def save(self, device: str, cred: SnmpCredential, allow_weak_crypto: bool = False):
-        import json
         c = validate_credential(cred, device, allow_weak_crypto)
         rows = self._read()
         rows[device or "*"] = {"user": c.user, "auth_protocol": c.auth_protocol, "auth_key": c.auth_key.reveal(),
                                "priv_protocol": c.priv_protocol, "priv_key": c.priv_key.reveal()}
+        self._write(rows)
+
+    def _write(self, rows: dict):
+        import json
         blob = self.protect(json.dumps(rows).encode("utf-8"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
@@ -320,6 +353,40 @@ class WindowsProvider(SecretsProvider):
 
     def saved_names(self) -> list[str]:
         return sorted(self._read())
+
+
+class WindowsSshStore(WindowsProvider):
+    """NetMon's read-only switch account, typed in once with `ssh-credentials`. Same DPAPI
+    protection as the SNMPv3 keys, in its own file. Works beside any secrets.provider."""
+
+    def ssh_credentials(self):
+        return {name: SshCredential(r["user"], Secret(r["password"])) for name, r in self._read().items()}
+
+    def save_ssh(self, device: str, cred: SshCredential):
+        c = validate_ssh_credential(cred, device)
+        self._write({**self._read(), device or "*": {"user": c.user, "password": c.password.reveal()}})
+
+
+def ssh_credentials_path(cfg) -> Path:
+    p = Path(cfg.secrets.get("ssh_file") or "ssh-credentials.dat")
+    return p if p.is_absolute() else Path(cfg.config_dir or ".") / p
+
+
+def load_ssh_credentials(cfg, provider: SecretsProvider | None = None) -> dict[str, SshCredential]:
+    """Accounts for SSH collection. NetMon still runs without them: problems are logged, not raised."""
+    try:
+        path = ssh_credentials_path(cfg)
+        if path.is_file():
+            found = WindowsSshStore(path).ssh_credentials()
+        else:
+            found = (provider or build_provider(cfg)).ssh_credentials()
+        out = {name: validate_ssh_credential(c, name) for name, c in found.items()}
+    except SecretsError as e:
+        log.warning("SSH collection is off: %s", e)
+        return {}
+    if not out:
+        log.warning("SSH collection is off: no switch account saved (python -m netmon -c <config> ssh-credentials)")
+    return out
 
 
 def windows_credentials_path(cfg) -> Path:

@@ -24,6 +24,7 @@ from .inventory import Inventory
 from .monitor import Monitor
 from .notify import Notifier
 from .patchpanels import PatchPanels
+from .sshcollect import COMMANDS, SshCollector
 from .terminal import TerminalManager, TerminalRefused
 from .vlans import VlanStore
 
@@ -76,6 +77,10 @@ class StaticIpIn(BaseModel):
 
 class TerminalIn(BaseModel):
     device: str
+
+
+class SshKeyIn(BaseModel):
+    fingerprint: str
 
 
 class CsvIn(BaseModel):
@@ -305,11 +310,22 @@ def create_app(cfg: Config) -> FastAPI:
         return {"username": "demo" if cfg.demo else "local", "role": "admin"}
 
     if cfg.demo:
-        from .demo_shell import DemoConnector
+        from .demo_shell import DemoConnector, DemoReader
         connector = DemoConnector(monitor)
+        reader = DemoReader(monitor, sim)
     else:
         from .ssh import HostKeys, SshConnector
+        from .sshcollect import SshReader
         connector = SshConnector(HostKeys(db), cfg.ssh.connect_timeout_seconds)
+        reader = SshReader(connector)
+    collector = SshCollector(db, monitor, inventory, reader, connector.keys, cfg.demo or cfg.ssh.collect,
+                             cfg.ssh.collect_hours)
+    if cfg.demo:
+        from .credentials import MockProvider
+        collector.creds = MockProvider().ssh_credentials()
+    elif cfg.ssh.collect:
+        from .credentials import load_ssh_credentials
+        collector.creds = load_ssh_credentials(cfg)
     terminals = TerminalManager(cfg.ssh, monitor, connector, session_user, cfg.demo)
 
     @asynccontextmanager
@@ -364,6 +380,9 @@ def create_app(cfg: Config) -> FastAPI:
             background.append(asyncio.create_task(
                 _fdb_loop(backend, devices, inventory, interval, 8 if cfg.demo else 45)))
 
+        if collector.enabled and collector.creds and not cfg.demo:      # the demo reads when asked
+            background.append(asyncio.create_task(collector.loop(90)))
+
         syslog_transport = None
         if cfg.syslog_enabled and not cfg.demo:
             from .syslog import start_syslog
@@ -417,6 +436,8 @@ def create_app(cfg: Config) -> FastAPI:
     app.state.auth = auth
     app.state.sim = sim
     app.state.terminals = terminals
+    app.state.collector = collector
+    app.state.inventory = inventory
 
     def user_of(request: Request) -> dict:
         return request.state.user
@@ -563,6 +584,42 @@ def create_app(cfg: Config) -> FastAPI:
             raise HTTPException(404, "unknown device")
         app.state.scheduler.poll_now(name)
         return {"ok": True}
+
+    # ---- information read over SSH (admins only: logs and tables can name people and addresses)
+    def _ssh_device(name: str, request: Request):
+        require_admin(request)
+        if name not in monitor.devices:
+            raise HTTPException(404, "unknown device")
+
+    @app.get("/api/devices/{name}/ssh")
+    async def ssh_summary(name: str, request: Request):
+        _ssh_device(name, request)
+        return collector.summary(name)
+
+    @app.post("/api/devices/{name}/ssh")
+    async def ssh_read(name: str, request: Request):
+        _ssh_device(name, request)
+        if not collector.enabled or collector.cred(name) is None:
+            raise HTTPException(409, "SSH collection is off or has no switch account")
+        if name not in collector.running:
+            collector.start(name)
+        return {"started": True}
+
+    @app.get("/api/devices/{name}/ssh/{command}")
+    async def ssh_output(name: str, command: str, request: Request):
+        _ssh_device(name, request)
+        found = await asyncio.to_thread(collector.output, name, command) if command in COMMANDS else None
+        if found is None:
+            raise HTTPException(404, "nothing read yet")
+        return found
+
+    @app.post("/api/devices/{name}/ssh-key")
+    async def ssh_accept_key(name: str, body: SshKeyIn, request: Request):
+        _ssh_device(name, request)
+        if not collector.accept_key(name, body.fingerprint, user_of(request)["username"]):
+            raise HTTPException(409, "the key changed again; read the switch once more")
+        collector.start(name)
+        return {"started": True}
 
     @app.get("/api/events")
     async def events(limit: int = 200, device: str | None = None, port: str | None = None):

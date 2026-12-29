@@ -32,6 +32,7 @@ class Inventory:
         self.cfg = cfg                         # InventoryCfg
         self.arp: dict[str, str] = {}          # mac -> ip
         self._baseline_done: set[str] = set()
+        self.via_ssh: set[str] = set()         # MACs whose place or IP was last read over SSH
         self.scans: dict[str, dict] = {}       # device -> last MAC table scan: counts, notes, error
 
     def _edge_port(self, dev, port, link_ports=None) -> bool:
@@ -54,12 +55,14 @@ class Inventory:
                               "arp": len(res.get("arp", [])), "vlans": res.get("vlans"), "vlan_ids": res.get("vlan_ids"),
                               "vlans_failed": res.get("vlans_failed", 0), "notes": res.get("notes", [])}
 
-    def apply(self, device: str, fdb: list[tuple[str, int | None, int]], arp: list[tuple[str, str]]):
+    def apply(self, device: str, fdb: list[tuple[str, int | None, int]], arp: list[tuple[str, str]],
+              via: str = "snmp"):
         """fdb: [(mac, vlan, ifindex)], arp: [(ip, mac)]"""
         now = time.time()
         link_ports = self.monitor._link_ports()
         for ip, mac in arp:
             self.arp[mac] = ip
+            (self.via_ssh.add if via == "ssh" else self.via_ssh.discard)(mac)
             self.db.execute("UPDATE macs SET ip=? WHERE mac=?", (ip, mac))
         dev = self.monitor.devices.get(device)
         if dev is None:
@@ -74,6 +77,8 @@ class Inventory:
         if edge:                                   # a scan that saw nothing does not end the baseline
             self._baseline_done.add(device)
         for mac, vlan, ifindex in edge:
+            if via == "ssh" or mac not in self.arp:     # an IP that came over SSH keeps its mark
+                (self.via_ssh.add if via == "ssh" else self.via_ssh.discard)(mac)
             port = dev.ports.get(ifindex)
             ip = self.arp.get(mac)
             row = self.db.query("SELECT device, port FROM macs WHERE mac=?", (mac,))
@@ -101,6 +106,7 @@ class Inventory:
             p = d.port_by_name(r["port"]) if d else None
             r["description"] = p.alias if p else ""
             r["port_status"] = (p.oper if p else "unknown")
+            r["via"] = "ssh" if r["mac"] in self.via_ssh else "snmp"
             r["patch"] = p.patch if p else None
             out.append(r)
         return out

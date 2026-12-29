@@ -35,8 +35,8 @@ logged; CSP unchanged; assets local; alarm policy unchanged; tests use a local f
 
 ## PR 2: SSH collection
 
-- [ ] **Credentials**: `ssh-credentials` command, Windows DPAPI file, `netmon_ssh_credentials` table.
-- [ ] **Collector** (`netmon/sshcollect.py`): fixed `show` list, every 6 h and on demand, 3 at a time,
+- [x] **Credentials**: `ssh-credentials` command, Windows DPAPI file, `netmon_ssh_credentials` table.
+- [x] **Collector** (`netmon/sshcollect.py`): fixed `show` list, every 6 h and on demand, 3 at a time,
   no retry after a rejected login, stored per switch and command.
-- [ ] **Parsers** for MAC and ARP into Find device, marked as SSH.
-- [ ] **SSH tab** in the inspector.
+- [x] **Parsers** for MAC and ARP into Find device, marked as SSH.
+- [x] **SSH tab** in the inspector.

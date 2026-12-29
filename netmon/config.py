@@ -152,12 +152,14 @@ class VerifyCfg:
 
 @dataclass
 class SshCfg:
-    """Web terminal to the switches. Nobody's switch password is ever stored."""
+    """Web terminal and read-only collection. A person's switch password is never stored."""
     terminal: bool = False                   # admins may open a terminal from the dashboard
     idle_minutes: float = 15                 # closed after this long without typing
     max_per_user: int = 4
     max_total: int = 10
     connect_timeout_seconds: float = 15
+    collect: bool = False                    # read fixed "show" commands with NetMon's own read-only account
+    collect_hours: float = 6
 
 
 @dataclass
@@ -265,8 +267,11 @@ def load_config(path: str | Path) -> Config:
     cfg.ping = _dc(PingCfg, raw.get("ping"), "ping")
     cfg.verify = _dc(VerifyCfg, raw.get("verify"), "verify")
     cfg.ssh = _dc(SshCfg, raw.get("ssh"), "ssh")
-    if cfg.ssh.terminal is not True and cfg.ssh.terminal is not False:
-        raise ValueError("ssh.terminal must be true or false")
+    for name in ("terminal", "collect"):
+        if getattr(cfg.ssh, name) not in (True, False):
+            raise ValueError(f"ssh.{name} must be true or false")
+    if not 1 <= float(cfg.ssh.collect_hours) <= 168:
+        raise ValueError("ssh.collect_hours must be between 1 and 168")
     if cfg.ssh.terminal and not cfg.auth.enabled:
         raise ValueError("ssh.terminal needs auth.enabled: true (only signed-in admins may open a terminal)")
     if not 1 <= float(cfg.ssh.idle_minutes) <= 240 or not 1 <= int(cfg.ssh.max_per_user) <= 20 \

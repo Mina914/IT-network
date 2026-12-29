@@ -10,7 +10,8 @@ tests in `tests/`, run with `python -m pytest -q`). See README.md for features.
   (2026-12-29), is the web terminal (`/terminal`): a signed-in admin types commands with their own
   switch account. Never add code that sends a command through it, never store or log a switch password
   or what was typed, and never open it on a production switch yourself.
-- Never read, print, copy or commit credentials (`config.yaml`, `snmp-credentials.dat`, secrets DB, `.env`).
+- Never read, print, copy or commit credentials (`config.yaml`, `snmp-credentials.dat`,
+  `ssh-credentials.dat`, secrets DB, `.env`).
 - No data leaves the PC: no new outbound calls, CDNs, web fonts, telemetry or analytics in NetMon.
   The web UI is served locally under a strict CSP; keep every asset local.
 - No destructive git or file actions (force push, branch delete, history rewrite, bulk delete)

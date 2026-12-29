@@ -360,6 +360,15 @@ tr.clickable { cursor: pointer; }
 .sw-vlans tr[data-vlan] { cursor: pointer; }
 .sw-vlans tr.sel td { background: var(--accent-soft); }
 .sw-vlans .nodesc { color: var(--warn); }
+.ssh-body { border-top: 1px solid var(--line); }
+.ssh-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 12px 16px; }
+.ssh-tools #sshRead { margin-left: auto; }
+.ssh-note, .ssh-key { padding: 12px 16px; border-bottom: 1px solid var(--line); color: var(--warn); }
+.ssh-key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--text-2); }
+.ssh-key p { margin: 0; flex: 1 1 100%; }
+.ssh-key code { color: var(--cool); font-size: var(--fs-1); overflow-wrap: anywhere; }
+.ssh-out { margin: 0; padding: 12px 16px; max-height: 420px; overflow: auto; border-top: 1px solid var(--line); background: var(--bg-rail); color: var(--text-2); font: 400 var(--fs-1)/1.5 var(--mono); white-space: pre; }
+.ssh-note[hidden], .ssh-key[hidden], .ssh-out[hidden], .ssh-tools [hidden] { display: none; }
 .sw-vlans .mark { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 8px; vertical-align: 1px; border: 0; }
 .sw-vlans .mark.green { background: var(--ok); } .sw-vlans .mark.red { background: var(--crit); }
 .vname { color: var(--text-3); font-family: var(--font); margin-left: 8px; }

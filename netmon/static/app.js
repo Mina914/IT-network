@@ -617,6 +617,8 @@
     S.vlanFilter = null;
     if (S.swVlans && S.swVlans.dev !== name) S.swVlans = null;
     if (!name.startsWith("panel:")) loadSwitchVlans(name);
+    S.ssh = null; $("dSsh").hidden = true; $("sshFilter").value = "";
+    if (!name.startsWith("panel:") && isAdmin()) loadSsh(name);
     renderDrawer(true);
     if (port && !name.startsWith("panel:")) { $("pvEvents").innerHTML = ""; loadChart(); loadPortEvents(); }
   }
@@ -651,6 +653,65 @@
     S.swVlans = { dev: name, ...r, byId: new Map(r.vlans.map((v) => [v.vlan_id, v])) };
     renderDrawer();
   }
+  // ------------------------------------------------------------------ information read over SSH
+  const sshUrl = (name, rest = "") => `/api/devices/${encodeURIComponent(name)}/ssh${rest}`;
+  async function loadSsh(name) {
+    const r = await api(sshUrl(name)).catch(() => null);
+    if (!r || S.openDev !== name) return;
+    const was = S.ssh;
+    S.ssh = { dev: name, text: was && was.dev === name ? was.text : "", ...r };
+    paintSsh();
+    if (r.running) setTimeout(() => { if (S.openDev === name) loadSsh(name); }, 1500);
+    else if (!was || was.running || was.dev !== name) loadSshOutput();
+  }
+  function paintSsh() {
+    const s = S.ssh, last = s.last;
+    $("dSsh").hidden = !!S.selPort;
+    const ready = s.enabled && s.account;
+    $("dSshSub").textContent = !s.enabled ? "off" : !s.account ? "no switch account saved" : s.running ? "reading the switch…"
+      : !last ? "not read yet" : last.code ? (last.ok_ts ? `last good reading ${ago(last.ok_ts)}` : "not read yet") : `read ${ago(last.ts)}, every ${s.hours} hours`;
+    const note = !s.enabled ? "Set ssh.collect: true in config.yaml and restart NetMon to read logs, inventory and tables over SSH."
+      : !s.account ? "Save a read-only switch account on the NetMon PC with the ssh-credentials command, then restart NetMon."
+      : s.running || s.key ? "" : last ? last.message : "";
+    $("sshNote").hidden = !note; $("sshNote").textContent = note;
+    $("sshKey").hidden = !s.key || s.running;
+    if (s.key) {
+      $("sshKeyText").textContent = s.key.changed
+        ? "The SSH key of this switch has changed. That is normal after a replacement or a new key; otherwise another device may be answering. Nothing was sent to it."
+        : "NetMon has not seen this switch's SSH key before. Compare it with the switch if you can, then accept it.";
+      $("sshKeyFp").textContent = s.key.changed ? `${s.key.fingerprint} (before: ${s.key.previous})` : s.key.fingerprint;
+    }
+    const have = s.commands.filter((c) => c.state !== "none"), pick = $("sshCmd").value;
+    $("sshCmd").innerHTML = s.commands.map((c) => `<option value="${esc(c.id)}" ${c.state === "none" ? "disabled" : ""}>${esc(c.label)}${c.state === "refused" ? " (not available)" : ""}</option>`).join("");
+    if (have.length) $("sshCmd").value = have.some((c) => c.id === pick) ? pick : have[0].id;
+    $("sshCmd").closest(".field").hidden = $("sshFilter").closest(".search").hidden = $("sshOut").hidden = !have.length;
+    $("sshRead").hidden = !ready; $("sshRead").disabled = s.running; $("sshRead").textContent = s.running ? "Reading…" : "Read now";
+    $("sshRead").parentElement.hidden = !ready && !have.length;
+  }
+  async function loadSshOutput() {
+    const s = S.ssh, id = $("sshCmd").value;
+    if (!s || !id || !s.commands.some((c) => c.id === id && c.state !== "none")) return;
+    const r = await api(sshUrl(s.dev, `/${id}`)).catch(() => null);
+    if (!S.ssh || S.ssh.dev !== s.dev || $("sshCmd").value !== id) return;
+    S.ssh.text = !r ? "" : r.state === "refused" ? "This switch, or this account, does not have this command." : r.output;
+    $("sshAge").textContent = r ? `${s.commands.find((c) => c.id === id).command}, ${ago(r.ts)}` : "";
+    paintSshText();
+  }
+  function paintSshText() {
+    const q = $("sshFilter").value.trim().toLowerCase(), text = S.ssh ? S.ssh.text : "";
+    const lines = q ? text.split("\n").filter((l) => l.toLowerCase().includes(q)).join("\n") : text;
+    $("sshOut").textContent = lines || (q ? "No line has that." : "The switch answered with nothing.");
+  }
+  $("sshCmd").addEventListener("change", loadSshOutput);
+  $("sshFilter").addEventListener("input", paintSshText);
+  const sshStart = async (url, body) => {
+    const name = S.openDev;
+    try { await api(url, { method: "POST", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) }); }
+    catch { /* the summary below says what is wrong */ }
+    if (S.openDev === name) loadSsh(name);
+  };
+  $("sshRead").onclick = () => sshStart(sshUrl(S.openDev));
+  $("sshAccept").onclick = () => sshStart(`/api/devices/${encodeURIComponent(S.openDev)}/ssh-key`, { fingerprint: S.ssh.key.fingerprint });
   const vlanInfo = (vid) => (S.swVlans && S.swVlans.dev === S.openDev && vid != null ? S.swVlans.byId.get(Number(vid)) : null);
   const vlanName = (vid) => { const v = vlanInfo(vid); return v && v.name ? v.name : ""; };
   function vlanCell(p) {
@@ -705,6 +766,7 @@
     $("portView").hidden = !focus; $("pvEvents").hidden = !focus;
     if (focus) renderPortView(d, focus, alarmKeys());
     renderSwitchVlans(d, !!focus);
+    $("dSsh").hidden = !!focus || !S.ssh || S.ssh.dev !== d.name;
     const h = healthSummary(d);
     const chip = (k, v, cls = "") => `<div class="vital ${cls}" title="${esc(k)}: ${esc(v)}"><span>${k}</span><b>${esc(v)}</b></div>`;
     const stTxt = { ok: "OK", warn: "Warning", bad: "Failed", na: "—" };
@@ -1020,7 +1082,7 @@
 
   // finder
   const macRow = (r) => `<tr data-dev="${esc(r.device)}" data-port="${esc(r.port)}">
-      <td class="mono">${r.mac ? esc(r.mac) : `<span class="muted">no device</span>`}</td><td class="mono">${esc(r.ip || "—")}</td>
+      <td class="mono">${r.mac ? esc(r.mac) : `<span class="muted">no device</span>`}</td><td class="mono">${esc(r.ip || "—")}${r.via === "ssh" ? ` <span class="tag" title="Read over SSH">SSH</span>` : ""}</td>
       <td><b>${esc(r.device)}</b></td><td class="mono">${esc(r.port)}</td><td class="mono">${r.vlan ?? "—"}</td>
       <td>${esc(r.description || "—")}</td>
       <td>${r.patch ? `${esc(r.patch.panel)}/${r.patch.panel_port} <span class="muted">${esc(r.patch.location || "")}</span>` : "—"}</td>
