@@ -6,7 +6,8 @@ types. Nothing in NetMon calls it to send a command.
   * The browser first asks for a ticket (POST /api/terminal), then opens /ws/terminal and sends
     the ticket with the switch user name and password in its first message.
   * A ticket works once, for 30 seconds, for the same NetMon session and one switch.
-  * The password is used for one login and then dropped. It is never stored, logged or returned.
+  * The password is used for one login and then dropped, unless the person asked to save the sign-in
+    (savedlogins.py: encrypted, theirs only). It is never logged or returned to the browser.
   * What is typed or shown is not recorded, because it can hold passwords. NetMon records who
     opened a terminal, to which switch, from where and for how long.
   * It closes when idle, when the NetMon session ends, or when the user stops being an admin.
@@ -26,7 +27,8 @@ from collections import Counter
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
-from .credentials import Secret
+from .credentials import Secret, SecretsError, SshCredential
+from .savedlogins import ALL
 from .ssh import HostKeyProblem, SshError
 
 log = logging.getLogger("netmon.terminal")
@@ -81,10 +83,10 @@ def safe_connection(client: str, secure: bool) -> bool:
 
 
 class TerminalManager:
-    def __init__(self, cfg, monitor, connector, session_user, demo: bool = False):
+    def __init__(self, cfg, monitor, connector, session_user, saved, demo: bool = False):
         """session_user(session_cookie) -> {"username", "role"} or None."""
         self.cfg, self.monitor, self.connector = cfg, monitor, connector
-        self.session_user, self.demo = session_user, demo
+        self.session_user, self.saved, self.demo = session_user, saved, demo
         self.enabled = demo or cfg.terminal
         self.idle_seconds = cfg.idle_minutes * 60
         self.check_seconds = 2.0
@@ -112,7 +114,9 @@ class TerminalManager:
         no = self.refusal(user, client, secure)
         return {"enabled": self.enabled, "allowed": no is None, "reason": str(no) if no else "",
                 "active": self.active[user["username"]], "max_per_user": self.cfg.max_per_user,
-                "idle_minutes": self.cfg.idle_minutes, "demo": self.demo}
+                "idle_minutes": self.cfg.idle_minutes, "demo": self.demo,
+                "can_save": no is None and self.saved.available,
+                "saved": self.saved.list(user["username"]) if no is None else []}
 
     def issue(self, user: dict, session: str | None, device: str, client: str, secure: bool) -> str:
         no = self.refusal(user, client, secure)
@@ -178,7 +182,9 @@ class TerminalManager:
         first = await self._message(sock, 15) or {}
         name = user["username"]
         username, password = first.get("username"), first.get("password")
-        if first.get("type") != "open" or not _printable(username, 64) or not _printable(password, 256):
+        use_saved = first.get("saved") is True
+        save_for = {"all": ALL, "switch": None}.get(first.get("save"), "")      # None: this switch only
+        if first.get("type") != "open" or not use_saved and not (_printable(username, 64) and _printable(password, 256)):
             raise SshError("Enter the switch user name and password.", "input")
         device = self._redeem(first.get("ticket"), user, session)
         if device is None:
@@ -187,20 +193,32 @@ class TerminalManager:
         if full:
             raise SshError(full, "limit")
         cols, rows = _size(first)
-        secret = Secret(password)
+        if use_saved:
+            cred = self.saved.get(name, device)
+            if cred is None:
+                raise SshError("There is no saved sign-in for this switch. Type it once more.", "input")
+            save_for = ""
+        else:
+            cred = SshCredential(username, Secret(password))
         first.clear()
         del password
         dev = self.monitor.devices[device].cfg
 
         self.active[name] += 1
         try:
-            shell = await self._connect(sock, dev, username, secret, cols, rows, name, client)
-            del secret
+            shell = await self._connect(sock, dev, cred.user, cred.password, cols, rows, name, client)
+            note = ""
+            if save_for != "":                      # only a sign-in the switch accepted is worth saving
+                try:
+                    self.saved.save(name, save_for or device, cred)
+                except SecretsError as e:
+                    note = f"The sign-in was not saved: {e}"
+            del cred
             started = time.time()
             self.monitor._event("info", device, None, f"Terminal opened by {name} from {client}")
             reason = "The browser closed the terminal."
             try:
-                await sock.send_json({"type": "ready", "device": device})
+                await sock.send_json({"type": "ready", "device": device, "note": note})
                 reason = await self._pump(sock, shell, session)
             finally:
                 self.monitor._event("info", device, None, f"Terminal closed after {_duration(time.time() - started)}, "

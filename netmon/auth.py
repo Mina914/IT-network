@@ -87,6 +87,8 @@ class Auth:
             raise AuthError(f"no user {username}")
         self.db.execute("UPDATE users SET pw_hash=? WHERE username=?", (hash_password(password), username))
         self.db.execute("DELETE FROM sessions WHERE username=?", (username,))   # log out everywhere
+        # whoever set this password must not inherit the switch sign-ins the user saved
+        self.db.execute("DELETE FROM ssh_logins WHERE owner=?", (username,))
 
     def set_role(self, username: str, role: str):
         if role not in ROLES:
@@ -95,6 +97,7 @@ class Auth:
 
     def delete_user(self, username: str):
         self.db.execute("DELETE FROM sessions WHERE username=?", (username,))
+        self.db.execute("DELETE FROM ssh_logins WHERE owner=?", (username,))
         self.db.execute("DELETE FROM users WHERE username=?", (username,))
 
     # ---------------------------------------------------------------- lock-out

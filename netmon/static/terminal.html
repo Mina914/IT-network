@@ -15,7 +15,7 @@
 <body data-page="terminal">
 <main class="page tm-page">
   <div class="page-head">
-    <div class="grow"><h2>Terminal</h2><p>Work on a switch over SSH with your own switch account. What you type goes straight to the switch, so changes are live. NetMon keeps no password and does not record what you type.</p></div>
+    <div class="grow"><h2>Terminal</h2><p>Work on a switch over SSH with your own switch account. What you type goes straight to the switch, so changes are live. NetMon does not record what you type, and keeps your sign-in only if you choose to save it.</p></div>
   </div>
   <section class="panel tm-off" id="tmOff" hidden><div class="empty-state"><b>The terminal is not available</b><span id="tmWhy"></span></div></section>
   <section class="panel tm" id="tm" hidden>
@@ -29,6 +29,7 @@
         <button class="btn sm" id="tmAgain">Connect again</button>
       </span>
     </div>
+    <div class="tm-saved" id="tmSaved" hidden></div>
     <div class="tm-tabs" id="tmTabs" role="tablist" aria-label="Open terminals"></div>
     <div class="tm-panes" id="tmPanes"><div class="empty-state" id="tmEmpty"><b>No terminal open</b><span>Choose a switch above, then sign in with your switch account.</span></div></div>
   </section>

@@ -61,6 +61,14 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires    REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS ssh_logins (
+    owner    TEXT NOT NULL,            -- NetMon user the sign-in belongs to
+    device   TEXT NOT NULL,            -- switch name, or * for every switch
+    data     BLOB NOT NULL,            -- switch user name + password, encrypted (see savedlogins.py)
+    saved_ts REAL NOT NULL,
+    PRIMARY KEY (owner, device)
+);
+
 CREATE TABLE IF NOT EXISTS traffic (
     device  TEXT NOT NULL,
     port    TEXT NOT NULL,

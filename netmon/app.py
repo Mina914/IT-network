@@ -24,6 +24,7 @@ from .inventory import Inventory
 from .monitor import Monitor
 from .notify import Notifier
 from .patchpanels import PatchPanels
+from .savedlogins import SavedLogins
 from .sshcollect import COMMANDS, SshCollector
 from .terminal import TerminalManager, TerminalRefused
 from .vlans import VlanStore
@@ -326,7 +327,8 @@ def create_app(cfg: Config) -> FastAPI:
     elif cfg.ssh.collect:
         from .credentials import load_ssh_credentials
         collector.creds = load_ssh_credentials(cfg)
-    terminals = TerminalManager(cfg.ssh, monitor, connector, session_user, cfg.demo)
+    saved_logins = SavedLogins.for_demo(db) if cfg.demo else SavedLogins(db)
+    terminals = TerminalManager(cfg.ssh, monitor, connector, session_user, saved_logins, cfg.demo)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -886,6 +888,12 @@ def create_app(cfg: Config) -> FastAPI:
             return {"ticket": terminals.issue(user_of(request), request.cookies.get(COOKIE), body.device, *_from(request))}
         except TerminalRefused as e:
             raise HTTPException(e.status, str(e))
+
+    @app.delete("/api/terminal/saved")
+    async def terminal_forget(device: str, request: Request):
+        """Forget one of the signed-in user's own saved switch sign-ins."""
+        saved_logins.remove(user_of(request)["username"], device)
+        return {"ok": True}
 
     @app.websocket("/ws/terminal")
     async def terminal_ws(sock: WebSocket):

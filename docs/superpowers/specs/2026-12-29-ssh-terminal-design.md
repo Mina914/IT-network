@@ -1,6 +1,6 @@
 # SSH collection and web terminal: design
 
-Status: **waiting for the owner's approval.** Nothing is built yet.
+Status: approved by the owner on 2026-12-29 and built.
 
 ## Intent
 
@@ -91,3 +91,15 @@ Then the pages in a real browser with the demo.
 
 Two pull requests, each merged only after the owner approves: (1) SSH core and terminal, (2) SSH
 collection and the SSH tab.
+
+## Change on 2026-12-29: saved sign-ins
+
+The owner asked to save the SSH user name and password for each user. This replaces "never saved" in part 2.
+
+- Per NetMon user, for all switches or for one (one switch wins). Opt-in at sign-in, saved only after the
+  switch accepted it, listed and removable on the page.
+- Encrypted with Windows DPAPI in NetMon's database, with the owner and switch inside the encrypted part.
+  Not offered where DPAPI does not exist.
+- Never returned to the browser. Removed when the NetMon user is removed or their password changes.
+- Other ways considered: one file per user (no gain over the database), and a key from the NetMon password
+  (safer against other people on the PC, but lost at every restart and password change).

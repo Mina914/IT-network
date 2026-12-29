@@ -258,7 +258,12 @@ ssh:
 - **Who:** signed-in NetMon **admins**, only to switches listed in `config.yaml`. NetMon refuses a terminal
   over plain HTTP from another PC: use the browser on the NetMon PC, or turn on HTTPS.
 - **Your own account:** each terminal asks for your switch user name and password. NetMon uses them for one
-  login and forgets them, so the switch's own logs show who made a change. A wrong password is tried once.
+  login and forgets them unless you save them, so the switch's own logs show who made a change. A wrong password is tried once.
+- **Saving your sign-in:** under *Next time*, choose *Save for all switches* or only this one. The terminal then
+  opens without asking. It belongs to your NetMon user only, is encrypted with Windows DPAPI in NetMon's
+  database, and is never sent back to the browser. **Forget** removes it, and so does changing or removing your
+  NetMon user or password. Anyone at your unlocked, signed-in browser can then open a switch: sign out when you leave.
+  Saving is offered only when NetMon runs on Windows.
 - **What is recorded:** who opened a terminal, to which switch, from where and for how long (event log).
   What you type and see is **not** recorded, because it can contain passwords.
 - **The switch's identity:** the first connection shows the SSH key fingerprint to accept. If a switch later
