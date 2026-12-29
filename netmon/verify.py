@@ -120,6 +120,8 @@ class Verifier:
         except Exception as e:
             result["error"] = str(e) or e.__class__.__name__
             result["checked"] = 1
+            if self.monitor.devices[name].source == "ssh":
+                return self._done(result)       # NetMon already says SNMP is down and reads over SSH
             # NetMon shows it reachable, but we cannot read it either
             if shown["reachable"] is True and not alarm:
                 try:                                       # one retry before calling it a miss

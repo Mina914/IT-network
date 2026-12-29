@@ -103,3 +103,16 @@ The owner asked to save the SSH user name and password for each user. This repla
 - Never returned to the browser. Removed when the NetMon user is removed or their password changes.
 - Other ways considered: one file per user (no gain over the database), and a key from the NetMon password
   (safer against other people on the PC, but lost at every restart and password change).
+
+## Change on 2026-12-29: SSH takes over when SNMP is down
+
+The owner asked that NetMon gets the same information over SSH when it sees SNMP is not answering. This
+replaces "SNMP stays the source of statuses and alarms" with "SNMP first, SSH while SNMP is silent".
+
+- Starts after `fail_threshold` failed SNMP readings, ends with the first good one. Same confirmation
+  (`confirm_polls`) and alarm rules; one warning per switch that SNMP is not answering.
+- `netmon/sshparse.py` turns fixed `show` commands into the SNMP reading. What cannot be read is left out.
+- Ports are matched by name, and counters of the two sources are never compared with each other.
+- An unproven account is tried on one switch at a time and dropped after two rejections.
+- Other ways considered: one SSH session kept open per switch (faster, but holds a VTY line of every switch all
+  day), and SSH only from the 6-hour collection (no new code, but statuses hours old).

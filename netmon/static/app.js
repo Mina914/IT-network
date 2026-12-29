@@ -542,11 +542,16 @@
 
   // ------------------------------------------------------------------ fleet matrix
   let fleetFilter = store.get("netmon.fleet", "all");
+  // why SSH did not take over a switch whose SNMP is silent
+  const SSH_NOTE = { hostkey: "accept its SSH key to read over SSH", login: "SSH account rejected", account: "no SSH account saved",
+    algorithms: "no common SSH algorithm", output: "SSH output not understood" };
   const stateLine = (d) => {
+    if (d.reachable === false && SSH_NOTE[d.ssh_note]) return { cls: d.status === "down" ? "bad" : "warn", t: `${d.error_kind === "auth" ? "SNMP login rejected" : "No SNMP"}, ${SSH_NOTE[d.ssh_note]}` };
+    if (d.reachable === false && d.status === "warning") return { cls: "warn", t: "SNMP not answering (ping OK)" };
     if (d.status === "down") return { cls: "bad", t: d.blocked_by ? `Unreachable behind ${d.blocked_by}` : d.error_kind === "auth" ? "SNMP login rejected" : d.error_kind === "snmp" ? "SNMP not answering (ping OK)" : d.ping ? "Down: no ping, no SNMP" : "Unreachable" };
     if (d.stale) return { cls: "warn", t: `No fresh reading for ${fmtDur(Date.now() / 1000 - d.last_verified)}` };
     if (d.status === "unknown") return { cls: "", t: "Waiting for first poll" };
-    return { cls: "", t: `${d.ports_up}/${d.ports_total} ports up` };
+    return { cls: "", t: `${d.ports_up}/${d.ports_total} ports up${d.source === "ssh" ? ", over SSH" : ""}` };
   };
   function renderFloors() {
     const q = $("swFilter").value.trim().toLowerCase();
@@ -676,6 +681,7 @@
     $("sshNote").hidden = !note; $("sshNote").textContent = note;
     $("sshKey").hidden = !s.key || s.running;
     if (s.key) {
+      if (!s.running) $("dSsh").open = true;          // it waits for a person
       $("sshKeyText").textContent = s.key.changed
         ? "The SSH key of this switch has changed. That is normal after a replacement or a new key; otherwise another device may be answering. Nothing was sent to it."
         : "NetMon has not seen this switch's SSH key before. Compare it with the switch if you can, then accept it.";
@@ -787,6 +793,7 @@
       d.maintenance ? chip("Maintenance", `until ${fmtTime(d.maintenance.end_ts)}${d.maintenance.reason ? `, ${d.maintenance.reason}` : ""}`, "wide") : "",
       d.config && d.config.changed_ts ? chip("Config changed", `${ago(d.config.changed_ts)}${d.config.by ? ` by ${d.config.by}` : ""}${d.config.unsaved ? ", not saved" : ""}`, d.config.unsaved ? "err" : "") : "",
       d.stp ? chip("STP changes", `${d.stp.changes}${d.stp.since_s != null ? `, last ${fmtDur(d.stp.since_s)} ago` : ""}`) : "",
+      d.source === "ssh" && d.reachable ? chip("Read over", `SSH, because SNMP failed: ${d.snmp_error}`, "wide") : "",
       d.last_error ? chip("Error", d.last_error, "err wide") : "",
     ].join("");
 

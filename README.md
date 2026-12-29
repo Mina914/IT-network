@@ -279,8 +279,8 @@ The switch needs SSH on, and its VTY access list must allow the NetMon PC:
 
 ### Information over SSH
 
-SNMP stays the source of statuses and alarms. SSH adds the text an engineer would look at, and fills
-**Find device** with the MAC and ARP tables of switches SNMP cannot read. It never raises or clears an alarm.
+SNMP comes first for statuses and alarms. SSH adds the text an engineer would look at, and fills
+**Find device** with the MAC and ARP tables of switches SNMP cannot read. This text never raises or clears an alarm.
 
 1. Create a **read-only account** on the switches ([docs/cisco-switch-config.md](docs/cisco-switch-config.md), section 5).
 2. Save it on the NetMon PC: `python -m netmon -c config.yaml ssh-credentials` (or `NetMon.exe ssh-credentials`;
@@ -293,6 +293,20 @@ NetMon can only send the `show` commands listed in `netmon/sshcollect.py`. It do
 configuration (`show running-config`), because that holds secrets. A rejected login is not repeated by the
 schedule, and after two switches reject the account it is not tried on the others, so it is not locked out.
 After you correct the account, restart NetMon and press **Read now**. Only admins see the output.
+
+#### When SNMP does not answer
+
+With `ssh.collect: true`, NetMon reads the same information over SSH as soon as a switch misses
+`polling.fail_threshold` SNMP answers (or rejects the SNMP login): port states, descriptions, VLANs, speed,
+traffic, errors and CRC, CDP neighbours, PoE, CPU, memory, temperature, fans, power supplies, fibre receive
+level, and the MAC and ARP tables. Statuses and alarms then work as usual, with these differences:
+
+- The switch shows **over SSH**, and one warning says that its SNMP needs attention.
+- It is read every 2 minutes (`ssh.fallback_seconds`) instead of the 30-second light check. Every reading is one
+  sign-in in the switch's log. SNMP is tried first each time and is used again as soon as it answers.
+- Spanning tree change counts, "configuration changed" and contact/location come only from SNMP.
+- The SSH key of each switch must be accepted once. If neither SNMP nor SSH answers, the switch is down.
+- Cisco IOS and IOS XE only. `ssh.fallback: false` turns it off.
 
 ### Verify: proof that NetMon shows the truth
 
