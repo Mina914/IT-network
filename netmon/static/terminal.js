@@ -1,5 +1,5 @@
 /* Web terminal: one tab per switch. The password goes from the form into one message and is
-   not kept. Nothing typed or shown is stored by this page. */
+   not kept here; NetMon saves it, encrypted, only when the person asks. Nothing typed or shown is stored by this page. */
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -8,7 +8,7 @@
   const BREAK = "\x1e";                      // Ctrl Shift 6, the Cisco escape sequence
   const CHUNK = 4000;
   const tabs = [];
-  let current = null, lastUser = "", demo = false;
+  let current = null, lastUser = "", saveAs = "", demo = false, canSave = false, saved = [];
 
   async function api(url, opts = {}) {
     const r = await fetch(url, { credentials: "same-origin", ...opts });
@@ -18,6 +18,21 @@
     return body;
   }
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+  const savedFor = (device) => saved.find((s) => s.device === device) || saved.find((s) => s.device === "*");
+  async function loadSaved() {
+    const st = await api("/api/terminal").catch(() => null);
+    if (!st) return;
+    saved = st.saved; canSave = st.can_save;
+    $("tmSaved").hidden = !saved.length;
+    $("tmSaved").replaceChildren("Saved sign-ins:", ...saved.map((s) => {
+      const where = s.device === "*" ? "all switches" : s.device;
+      const x = el("button", { type: "button", className: "btn sm ghost", textContent: "Forget" });
+      x.setAttribute("aria-label", `Forget the sign-in for ${where}`);
+      x.onclick = async () => { await api(`/api/terminal/saved?device=${encodeURIComponent(s.device)}`, { method: "DELETE", headers: H }).catch(() => {}); loadSaved(); };
+      return el("span", {}, el("b", { textContent: s.username }), ` for ${where} `, x);
+    }));
+  }
 
   const colours = () => ({ background: css("--surface"), foreground: css("--text"), cursor: css("--accent"), cursorAccent: css("--surface"),
     selectionBackground: css("--cool-soft"), red: css("--crit"), green: css("--ok"), yellow: css("--warn"), blue: css("--cool"), white: css("--text-2"), brightBlack: css("--text-4") });
@@ -75,14 +90,19 @@
         el("p", { textContent: demo ? "This is the demo: any name and password work, and nothing leaves this PC." : "Your own account on the switch, not your NetMon password." }));
       if (error) { const p = el("p", { className: "tm-err", textContent: error }); p.setAttribute("role", "alert"); f.append(p); }
       f.append(el("label", {}, "Switch user name", user), el("label", {}, "Switch password", pass));
+      const keep = el("select", { className: "input" }, new Option("Do not save", ""), new Option("Save for all switches", "all"), new Option(`Save for ${this.device} only`, "switch"));
+      keep.value = saveAs;
+      if (canSave) f.append(el("label", {}, "Next time", keep));
       const row = el("div", { className: "row" }, el("button", { className: "btn primary", type: "submit", textContent: "Connect" }));
+      const s = savedFor(this.device);
+      if (s) row.append(el("button", { className: "btn", type: "button", textContent: `Use saved sign-in (${s.username})`, onclick: () => this.connect({ saved: true }) }));
       if (ended) row.append(el("button", { className: "btn", type: "button", textContent: "Back to the output", onclick: () => { this.over.hidden = true; } }));
       f.append(row);
-      f.onsubmit = (e) => { e.preventDefault(); lastUser = user.value; const p = pass.value; pass.value = ""; this.connect(user.value, p); };
+      f.onsubmit = (e) => { e.preventDefault(); lastUser = user.value; const p = pass.value; pass.value = ""; saveAs = keep.value; this.connect({ username: user.value, password: p, save: saveAs }); };
       this.over.replaceChildren(f); this.over.hidden = false;
       if (this === current) (lastUser ? pass : user).focus();
     }
-    async connect(username, password) {
+    async connect(login) {
       this.set("connecting");
       this.card(el("h3", { textContent: `Connecting to ${this.device}…` }));
       let ticket;
@@ -93,12 +113,12 @@
       const ws = this.ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/terminal`);
       ws.binaryType = "arraybuffer";
       let told = false;
-      ws.onopen = () => { ws.send(JSON.stringify({ type: "open", ticket, username, password, cols: this.term.cols, rows: this.term.rows })); password = ""; };
+      ws.onopen = () => { ws.send(JSON.stringify({ type: "open", ticket, ...login, cols: this.term.cols, rows: this.term.rows })); login = null; };
       ws.onmessage = (e) => {
         if (typeof e.data !== "string") return this.term.write(new Uint8Array(e.data));
         const m = JSON.parse(e.data);
         if (m.type === "hostkey") this.askKey(m);
-        else if (m.type === "ready") { this.term.reset(); this.over.hidden = true; this.set("live"); if (this === current) { this.refit(); this.term.focus(); } }
+        else if (m.type === "ready") { this.term.reset(); this.over.hidden = true; this.set("live"); if (this === current) { this.refit(); this.term.focus(); $("tmMsg").textContent = m.note || ""; } loadSaved(); }
         else if (m.type === "error") { told = true; this.set("form"); this.form(m.message); }
         else if (m.type === "closed") { told = true; this.ended(m.reason); }
       };
@@ -158,7 +178,8 @@
   }
   function open(device) {
     const t = new Tab(device);
-    tabs.push(t); show(t); t.form();
+    tabs.push(t); show(t);
+    if (savedFor(device)) t.connect({ saved: true }); else t.form();
   }
 
   async function init() {
@@ -168,11 +189,12 @@
     const names = (await api("/api/state")).devices.map((d) => d.name).sort();
     $("tmSwitch").append(...names.map((n) => new Option(n, n)));
     $("tm").hidden = false;
+    await loadSaved();
     await document.fonts.load(`14px ${css("--mono")}`).catch(() => {});       // measure the right font
     $("tmNew").onclick = () => open($("tmSwitch").value);
     $("tmBreak").onclick = () => { current.type(BREAK); current.term.focus(); };
     $("tmClose").onclick = () => { const t = current; if (t.ws) t.ws.close(); t.set("ended"); t.ended("You disconnected."); };
-    $("tmAgain").onclick = () => current.form("", true);
+    $("tmAgain").onclick = () => (savedFor(current.device) ? current.connect({ saved: true }) : current.form("", true));
     new ResizeObserver(() => current && current.refit()).observe($("tmPanes"));
     window.addEventListener("nm:theme", () => tabs.forEach((t) => { t.term.options.theme = colours(); }));
     window.addEventListener("beforeunload", (e) => { if (tabs.some((t) => t.state === "live")) e.preventDefault(); });

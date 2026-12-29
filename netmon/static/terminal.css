@@ -5,6 +5,10 @@
 .tm-tools { display: inline-flex; gap: var(--s2); }
 .tm-tools kbd { color: var(--text-3); font-size: var(--fs-0); }
 
+.tm-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 12px; border-bottom: 1px solid var(--line); color: var(--text-3); font-size: var(--fs-1); }
+.tm-saved[hidden] { display: none; }
+.tm-saved b { color: var(--accent); font-weight: 500; }
+
 .tm-tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--bg-rail); }
 .tm-tabs:empty { display: none; }
 .tm-tab { display: inline-flex; align-items: center; border-right: 1px solid var(--line); flex: none; }

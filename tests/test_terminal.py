@@ -49,6 +49,14 @@ def login(c, user="admin1"):
     return c
 
 
+def use_test_encryption(c):
+    from cryptography.fernet import Fernet
+    f = Fernet(Fernet.generate_key())
+    s = c.app_.state.terminals.saved
+    s.available, s._protect, s._unprotect = True, f.encrypt, f.decrypt
+    return s
+
+
 def ticket(c, device="SW1"):
     r = c.post("/api/terminal", json={"device": device}, headers=H)
     assert r.status_code == 200, r.text
@@ -291,3 +299,89 @@ def test_demo_terminal_touches_no_network(tmp_path, monkeypatch):
         until(ws, b"LAB#")
         ws.send_json({"type": "data", "data": "exit\r"})
         assert final(ws)["type"] == "closed"
+
+
+def run_once(c, **kw):
+    with c.websocket_connect("/ws/terminal", headers=ORIGIN) as ws:
+        return opened(ws, ticket(c), **kw)
+
+
+def test_saved_sign_in_is_used_without_typing_it(tmp_path, switch, caplog):
+    caplog.set_level(logging.DEBUG)
+    c = login(make(tmp_path, switch.port))
+    use_test_encryption(c)
+    assert run_once(c)["type"] == "ready"                                  # not asked: not saved
+    assert c.get("/api/terminal").json()["saved"] == []
+    assert run_once(c, save="all")["type"] == "ready"
+    st = c.get("/api/terminal")
+    assert st.json()["saved"] == [{"device": "*", "username": USER}] and PASSWORD not in st.text
+    assert run_once(c, saved=True, username="", password="")["type"] == "ready"
+    assert switch.logins == [(USER, PASSWORD)] * 3
+    dump = "\n".join(c.app_.state.monitor.db._conn.iterdump())
+    assert PASSWORD not in dump + caplog.text and PASSWORD.encode().hex() not in dump.lower()
+    assert c.delete("/api/terminal/saved?device=*", headers=H).status_code == 200
+    m = run_once(c, saved=True)
+    assert m["type"] == "error" and "no saved sign-in" in m["message"]
+
+
+def test_rejected_sign_in_is_not_saved(tmp_path, switch):
+    c = login(make(tmp_path, switch.port))
+    use_test_encryption(c)
+    assert run_once(c, save="all", password="bad-Pass-000")["code"] == "login"
+    assert c.get("/api/terminal").json()["saved"] == []
+
+
+def test_saved_sign_ins_belong_to_one_user(tmp_path, switch):
+    c = login(make(tmp_path, switch.port))
+    s = use_test_encryption(c)
+    run_once(c, save="switch")
+    assert [x["device"] for x in s.list("admin1")] == ["SW1"]
+    c.cookies.clear()
+    login(c, "admin2")
+    assert c.get("/api/terminal").json()["saved"] == []
+    assert run_once(c, saved=True)["code"] == "input"
+    c.delete("/api/terminal/saved?device=SW1", headers=H)                    # removes only their own
+    assert s.get("admin1", "SW1")
+    db = c.app_.state.monitor.db
+    db.execute("INSERT INTO ssh_logins SELECT 'admin2', device, data, saved_ts FROM ssh_logins")     # a copied row
+    assert s.get("admin2", "SW1") is None and s.list("admin2") == []
+
+
+def test_one_switch_wins_over_every_switch(tmp_path):
+    from netmon.credentials import Secret, SshCredential
+    s = use_test_encryption(make(tmp_path, 1))
+    s.save("admin1", "*", SshCredential("general", Secret("general-pass")))
+    s.save("admin1", "SW1", SshCredential("special", Secret("special-pass")))
+    assert s.get("admin1", "SW1").user == "special" and s.get("admin1", "SW2").user == "general"
+
+
+@pytest.mark.parametrize("how", ["password", "delete"])
+def test_saved_sign_ins_go_with_the_netmon_user(tmp_path, how):
+    from netmon.credentials import Secret, SshCredential
+    c = make(tmp_path, 1)
+    s = use_test_encryption(c)
+    for u in ("admin1", "admin2"):
+        s.save(u, "*", SshCredential("x", Secret("some-pass")))
+    a = c.app_.state.auth
+    a.set_password("admin1", "another-long-phrase") if how == "password" else a.delete_user("admin1")
+    assert s.get("admin1", "SW1") is None and s.get("admin2", "SW1")
+
+
+def test_not_offered_without_windows_encryption(tmp_path, switch):
+    c = login(make(tmp_path, switch.port))
+    c.app_.state.terminals.saved.available = False
+    assert c.get("/api/terminal").json()["can_save"] is False
+    m = run_once(c, save="all")
+    assert m["type"] == "ready" and "not saved" in m["note"]
+    assert c.app_.state.monitor.db.query("SELECT * FROM ssh_logins") == []
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows DPAPI only exists on Windows")
+def test_real_windows_encryption_round_trip(tmp_path):
+    from netmon.credentials import Secret, SshCredential
+    from netmon.db import Database
+    from netmon.savedlogins import SavedLogins
+    db = Database(str(tmp_path / "w.db"))
+    SavedLogins(db).save("admin1", "*", SshCredential("netadmin", Secret(PASSWORD)))
+    assert PASSWORD.encode() not in db.query("SELECT data FROM ssh_logins")[0]["data"]
+    assert SavedLogins(db).get("admin1", "SW1").password.reveal() == PASSWORD
