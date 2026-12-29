@@ -72,3 +72,14 @@ def test_shell_lists_every_page():
     shell = (STATIC / "shell.js").read_text(encoding="utf-8")
     for path in ("/problems", "/latest", "/verify", "/report", "/m", "/terminal", "/#finder", "/#health", "/#compliance"):
         assert f'"{path}"' in shell, path
+
+
+def test_port_configuration_types_only_the_fixed_commands():
+    """NetMon may type into the terminal only what CLAUDE.md allows, for a port and VLAN from its own list."""
+    js = (STATIC / "portconfig.js").read_text(encoding="utf-8")
+    block = js.split("const COMMANDS = {")[1].split("};")[0]
+    assert re.findall(r'=> ["`]([^"`]+)["`]', block) == [
+        "configure terminal", "interface ${p}", "switchport access vlan ${v}", "end", "write memory"]
+    assert js.count("this.send(") == 1 and "location" not in js
+    page = (STATIC / "terminal.js").read_text(encoding="utf-8")
+    assert "ports.find((p) => p.name === q.get(\"port\"))" in page

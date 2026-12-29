@@ -31,12 +31,20 @@
     </div>
     <div class="tm-saved" id="tmSaved" hidden></div>
     <div class="tm-tabs" id="tmTabs" role="tablist" aria-label="Open terminals"></div>
+    <form class="tm-port" id="tmPort" hidden>
+      <span><b class="mono" id="tpName"></b> <span id="tpDesc"></span></span>
+      <label class="field" id="tpField">Change VLAN to <select class="input" id="tpVlan"></select></label>
+      <button class="btn sm primary" id="tpGo">Change VLAN</button>
+      <button class="btn sm" type="button" id="tpSave">Save on the switch</button>
+      <span class="tm-note" id="tpNote" role="status"></span>
+    </form>
     <div class="tm-panes" id="tmPanes"><div class="empty-state" id="tmEmpty"><b>No terminal open</b><span>Choose a switch above, then sign in with your switch account.</span></div></div>
   </section>
 </main>
 <script src="/static/shell.js"></script>
 <script src="/static/vendor/xterm.min.js"></script>
 <script src="/static/vendor/xterm-addon-fit.min.js"></script>
+<script src="/static/portconfig.js"></script>
 <script src="/static/terminal.js"></script>
 </body>
 </html>

@@ -860,6 +860,7 @@
     $("pvTitle").textContent = `${d.name} ${p.name}`;
     $("pvPill").innerHTML = `<span class="pill ${c}">${pill}</span>`;
     $("pvDesc").textContent = p.alias || "no description";
+    $("pvConf").href = `/terminal?switch=${encodeURIComponent(d.name)}&port=${encodeURIComponent(p.name)}`;
     const mine = [...S.alarms.values()].filter((a) => a.device === d.name && (a.port === p.name || (a.also || []).includes(`${d.name}|${p.name}`)));
     $("pvAlarm").hidden = !mine.length;
     $("pvAlarm").innerHTML = mine.map((a) => `<div class="${a.severity}"><b>${esc(a.message)}</b>

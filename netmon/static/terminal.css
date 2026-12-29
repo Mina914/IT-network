@@ -9,6 +9,12 @@
 .tm-saved[hidden] { display: none; }
 .tm-saved b { color: var(--accent); font-weight: 500; }
 
+.tm-port { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; border-bottom: 1px solid var(--line); color: var(--text-3); }
+.tm-port[hidden], .tm-port [hidden] { display: none; }
+.tm-port b { color: var(--cool); font-weight: 500; }
+.tm-port .input { max-width: 260px; }
+.tm-note { flex: 1 1 260px; font-size: var(--fs-1); }
+
 .tm-tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--bg-rail); }
 .tm-tabs:empty { display: none; }
 .tm-tab { display: inline-flex; align-items: center; border-right: 1px solid var(--line); flex: none; }
