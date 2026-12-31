@@ -264,6 +264,10 @@ ssh:
   database, and is never sent back to the browser. **Forget** removes it, and so does changing or removing your
   NetMon user or password. Anyone at your unlocked, signed-in browser can then open a switch: sign out when you leave.
   Saving is offered only when NetMon runs on Windows.
+- **Configure a port:** open a switch, choose a port, then **Configure port**. After sign-in you are already in that
+  port's configuration. Choose a VLAN and press **Change VLAN**, then **Save on the switch**. NetMon types the
+  commands in your own session, where you see them. Uplinks and trunks have no quick VLAN change. The account needs
+  configuration rights; if it starts without them, type `enable` first.
 - **What is recorded:** who opened a terminal, to which switch, from where and for how long (event log).
   What you type and see is **not** recorded, because it can contain passwords.
 - **The switch's identity:** the first connection shows the SSH key fingerprint to accept. If a switch later
